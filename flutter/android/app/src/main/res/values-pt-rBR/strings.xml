@@ -4,5 +4,4 @@
     <string name="app_name">BRM View</string>
     <string name="copyright">Copyright © 2026 Rodriketu Overcome. All rights reserved.</string>
     <string name="accessibility_service_description">Permite que outros aparelhos controlem este telefone por toque virtual quando o compartilhamento de tela do BRM View estiver ativo.</string>
-    <string name="foreground_service_special_use_subtype">Mantém o acesso remoto do BRM View disponível para conexões autorizadas e para as notificações, sem iniciar a captura de tela antes da sua autorização.</string>
 </resources>
