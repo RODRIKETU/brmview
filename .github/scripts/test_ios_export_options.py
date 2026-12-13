@@ -134,6 +134,9 @@ class IosExportOptionsTests(unittest.TestCase):
         self.assertNotIn("CODE_SIGN_IDENTITY", archive_invocation)
         self.assertNotIn("CODE_SIGNING_ALLOWED", archive_invocation)
         self.assertIn("Flutter/Signing.xcconfig", runner_signing)
+        trap_at = runner_signing.index("trap 'rm -f \"$signing_xcconfig\"' EXIT")
+        write_at = runner_signing.index('cat > "$signing_xcconfig"')
+        self.assertLess(trap_at, write_at)
         self.assertIn("CODE_SIGN_STYLE=Manual", runner_signing)
         self.assertIn("CODE_SIGN_IDENTITY=Apple Distribution", runner_signing)
         self.assertIn(
