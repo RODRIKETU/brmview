@@ -19,6 +19,7 @@ Accent colours, chosen so each role clears WCAG AA on the surfaces it sits on:
 """
 
 import base64
+import html
 import json
 import os
 import struct
@@ -35,6 +36,20 @@ INK_ON_DARK = "#5AA0EA"
 FILL_ON_DARK = "#1D6FD6"
 FILL_ON_LIGHT = "#0A3059"
 INK_ON_LIGHT = "#023E83"
+
+# Installers baked into the /login page, under the sign-in card. Change a
+# URL here, or set the matching BRM_DOWNLOAD_* variable when building the
+# image (the ARG lines in server/Dockerfile). Leave URL_IOS empty for the
+# "Em breve · TestFlight" pill; an https URL turns that pill into a link.
+# A Play Store URL (play.google.com) swaps the Android note to "Play Store",
+# and an App Store URL (apps.apple.com) swaps the iOS note to "App Store".
+URL_WINDOWS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.exe"
+URL_MACOS_ARM64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-aarch64.dmg"
+URL_MACOS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.dmg"
+URL_LINUX_DEB = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.deb"
+URL_ANDROID = "https://github.com/RODRIKETU/brmview/releases/download/mobile/rustdesk-1.5.5-universal-signed.apk"
+URL_DESKTOP_ALL = "https://github.com/RODRIKETU/brmview/releases/tag/desktop"
+URL_IOS = ""
 
 
 def die(message):
@@ -412,6 +427,382 @@ def rename_visible_brand():
             die(f"{path} still contains CortenDesk")
 
 
+def _download_url(env_name, default):
+    raw = os.environ.get(env_name)
+    chosen = default if raw is None or not raw.strip() else raw.strip()
+    if not chosen:
+        return ""
+    if (
+        len(chosen) > 500
+        or not chosen.startswith("https://")
+        or any(char in chosen for char in " \t\r\n\"'<>@${}`\\{}")
+    ):
+        die(f"{env_name} must be a plain https URL")
+    return chosen
+
+
+def _resolved_downloads():
+    return {
+        "windows": _download_url("BRM_DOWNLOAD_WINDOWS_X64", URL_WINDOWS_X64),
+        "mac_arm": _download_url("BRM_DOWNLOAD_MACOS_ARM64", URL_MACOS_ARM64),
+        "mac_x64": _download_url("BRM_DOWNLOAD_MACOS_X64", URL_MACOS_X64),
+        "linux": _download_url("BRM_DOWNLOAD_LINUX_DEB", URL_LINUX_DEB),
+        "android": _download_url("BRM_DOWNLOAD_ANDROID", URL_ANDROID),
+        "all": _download_url("BRM_DOWNLOAD_DESKTOP_ALL", URL_DESKTOP_ALL),
+        "ios": _download_url("BRM_DOWNLOAD_IOS", URL_IOS),
+    }
+
+
+def _svg(path, rule=""):
+    rule_attr = f' fill-rule="{rule}"' if rule else ""
+    return (
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        f'<path fill="currentColor"{rule_attr} d="{path}"/>'
+        "</svg>"
+    )
+
+
+# Inset so the four panes don't bleed to the edge of the 22px slot.
+ICON_WINDOWS = _svg(
+    "M1.7 1.7h9.7v9.7H1.7V1.7zm10.9 0h9.7v9.7h-9.7V1.7z"
+    "M1.7 12.6h9.7v9.7H1.7v-9.7zm10.9 0h9.7v9.7h-9.7v-9.7z"
+)
+ICON_APPLE = _svg(
+    "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103"
+    " 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987"
+    " 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221"
+    "-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61"
+    " 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338"
+    "-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
+)
+ICON_LINUX = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    '<ellipse cx="8.4" cy="21.1" rx="2.35" ry="1.25" fill="currentColor"/>'
+    '<ellipse cx="15.6" cy="21.1" rx="2.35" ry="1.25" fill="currentColor"/>'
+    '<ellipse cx="12" cy="13.1" rx="5.3" ry="5.9" fill="currentColor"/>'
+    '<circle cx="12" cy="6.2" r="3.5" fill="currentColor"/>'
+    '<path fill="currentColor" d="M14.1 7.2 16.8 8 14.1 8.8z"/>'
+    '<ellipse class="brm-hole" cx="12" cy="14.2" rx="2.85" ry="3.15" fill="var(--rd-surface-2)"/>'
+    '<circle class="brm-hole" cx="10.6" cy="5.55" r="1" fill="var(--rd-surface-2)"/>'
+    '<circle class="brm-hole" cx="13.4" cy="5.55" r="1" fill="var(--rd-surface-2)"/>'
+    "</svg>"
+)
+ICON_ANDROID = _svg(
+    "M17.6 9.48 19.44 6.3c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.46 11.46 0 0 0-8.94 0"
+    "L5.65 5.67c-.19-.28-.58-.38-.87-.2-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22"
+    "a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0"
+    "a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z",
+    rule="evenodd",
+)
+ICON_IOS = _svg(
+    "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm1 3.2a.8.8 0 0 0-.8.8v9.6"
+    "a.8.8 0 0 0 .8.8h6a.8.8 0 0 0 .8-.8V6a.8.8 0 0 0-.8-.8H9zm3 12.15a1.05 1.05 0 1 0 .01 0z",
+    rule="evenodd",
+)
+ICON_DOWNLOAD = _svg(
+    "M12 3.5a1 1 0 0 1 1 1v8.2l2.3-2.3a1 1 0 0 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4l2.3 2.3V4.5"
+    "a1 1 0 0 1 1-1zM6 19a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H7a1 1 0 0 1-1-1z"
+)
+
+DOWNLOAD_CSS = """
+/* BRM View — login downloads. The sign-in card stays a sign-in card;
+   this block sits under it, on the same column, in both themes. */
+.rd-auth-bg .brm-dl.card {
+    border-top-width: 2px;
+    border-top-color: var(--rd-accent);
+}
+.brm-dl,
+.brm-dl-list,
+.brm-dl-item {
+    min-width: 0;
+    max-width: 100%;
+}
+.brm-dl {
+    color: var(--rd-ink);
+}
+.brm-dl-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--rd-ink);
+}
+.brm-dl-lead {
+    margin: 2px 0 14px;
+    font-size: 12.5px;
+    color: var(--rd-ink-muted);
+}
+.brm-dl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.brm-dl-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--rd-border-strong);
+    border-radius: var(--rd-radius-sm);
+    background: var(--rd-surface-2);
+    color: var(--rd-ink);
+    text-decoration: none;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+a.brm-dl-item:hover,
+a.brm-dl-item:focus-visible {
+    background: var(--rd-surface-3);
+    border-color: rgba(var(--rd-accent-rgb), 0.45);
+    color: var(--rd-ink);
+    text-decoration: none;
+}
+a.brm-dl-item:focus-visible,
+.brm-dl-more a:focus-visible {
+    outline: 2px solid var(--rd-accent-ink);
+    outline-offset: 2px;
+}
+.brm-dl-icon {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    color: var(--rd-accent-ink);
+}
+.brm-dl-icon svg,
+.brm-dl-go svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.brm-dl-icon .brm-hole {
+    fill: var(--rd-surface-2);
+}
+a.brm-dl-item:hover .brm-dl-icon .brm-hole,
+a.brm-dl-item:focus-visible .brm-dl-icon .brm-hole {
+    fill: var(--rd-surface-3);
+}
+.brm-dl-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.brm-dl-meta {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 58%;
+    font-size: 12px;
+    line-height: 1.2;
+    color: var(--rd-ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.brm-dl-go {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    color: var(--rd-ink-dim);
+}
+a.brm-dl-item:hover .brm-dl-go,
+a.brm-dl-item:focus-visible .brm-dl-go {
+    color: var(--rd-accent-ink);
+}
+.brm-dl-soon {
+    cursor: default;
+}
+.brm-dl-soon .brm-dl-icon {
+    color: var(--rd-ink-muted);
+}
+.brm-dl-pill {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 68%;
+    padding: 3px 8px;
+    border-radius: var(--rd-radius-pill);
+    background: rgba(var(--rd-ink-muted-rgb), 0.14);
+    color: var(--rd-ink-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.brm-dl-more {
+    margin: 12px 0 0;
+    text-align: center;
+    font-size: 12.5px;
+}
+.brm-dl-more a {
+    color: var(--rd-accent-ink);
+    font-weight: 600;
+    text-decoration: none;
+}
+.brm-dl-more a:hover,
+.brm-dl-more a:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .brm-dl-item {
+        transition: none;
+    }
+}
+"""
+
+# The card close of resources/views/auth/login.blade.php in CortenDesk 1.24.0.
+_LOGIN_DOWNLOAD_ANCHOR = (
+    "            @endif\n"
+    "        </div>\n"
+    "    </div>\n"
+    "@endsection\n"
+)
+
+
+def _file_title(url):
+    base = url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    if "." not in base:
+        return ""
+    return f' title="{html.escape(base, quote=True)}"'
+
+
+def _download_link(icon, name, meta, url):
+    return (
+        f'<a class="brm-dl-item" role="listitem" href="{html.escape(url, quote=True)}"{_file_title(url)}>\n'
+        f'  <span class="brm-dl-icon">{icon}</span>\n'
+        f'  <span class="brm-dl-name">{html.escape(name)}</span>\n'
+        f'  <span class="brm-dl-meta">{html.escape(meta)}</span>\n'
+        f'  <span class="brm-dl-go">{ICON_DOWNLOAD}</span>\n'
+        "</a>"
+    )
+
+
+def _download_soon(icon, name, pill):
+    return (
+        '<span class="brm-dl-item brm-dl-soon" role="listitem">\n'
+        f'  <span class="brm-dl-icon">{icon}</span>\n'
+        f'  <span class="brm-dl-name">{html.escape(name)}</span>\n'
+        f'  <span class="brm-dl-pill">{html.escape(pill)}</span>\n'
+        "</span>"
+    )
+
+
+def _android_meta(url):
+    if "play.google.com" in url:
+        return "Play Store"
+    return "APK assinado"
+
+
+def _ios_meta(url):
+    if "apps.apple.com" in url:
+        return "App Store"
+    if "testflight.apple.com" in url:
+        return "TestFlight"
+    return "Abrir"
+
+
+def login_downloads_markup():
+    urls = _resolved_downloads()
+    for key in ("windows", "mac_arm", "mac_x64", "linux", "android", "all"):
+        if not urls[key]:
+            die(f"download URL {key} is empty")
+    if urls["ios"]:
+        ios = _download_link(ICON_IOS, "iOS", _ios_meta(urls["ios"]), urls["ios"])
+    else:
+        ios = _download_soon(ICON_IOS, "iOS", "Em breve · TestFlight")
+    items = "\n".join((
+        _download_link(ICON_WINDOWS, "Windows", "x64 · .exe", urls["windows"]),
+        _download_link(ICON_APPLE, "macOS", "Apple Silicon · .dmg", urls["mac_arm"]),
+        _download_link(ICON_APPLE, "macOS", "Intel · .dmg", urls["mac_x64"]),
+        _download_link(ICON_LINUX, "Linux", "x64 · .deb", urls["linux"]),
+        _download_link(ICON_ANDROID, "Android", _android_meta(urls["android"]), urls["android"]),
+        ios,
+    ))
+    indented = "\n".join(("      " + line) if line else "" for line in items.split("\n"))
+    catalog = html.escape(urls["all"], quote=True)
+    markup = (
+        '<section class="card brm-dl" aria-labelledby="brm-dl-title">\n'
+        '  <div class="card-body">\n'
+        '    <p id="brm-dl-title" class="brm-dl-title">Baixar BRM View</p>\n'
+        '    <p class="brm-dl-lead">Para o computador ou o celular.</p>\n'
+        '    <div class="brm-dl-list" role="list">\n'
+        f"{indented}\n"
+        "    </div>\n"
+        '    <p class="brm-dl-more"><a href="'
+        f'{catalog}" target="_blank" rel="noopener noreferrer">'
+        "Todas as versões · MSI, ARM64, RPM e Arch</a></p>\n"
+        "  </div>\n"
+        "</section>\n"
+    )
+    if "@" in markup or "{{" in markup or "}}" in markup:
+        die("login download markup is not static HTML")
+    pad = "    "
+    return "".join(pad + line if line else line for line in markup.splitlines(True))
+
+
+def inject_login_downloads():
+    login = APP / "resources/views/auth/login.blade.php"
+    guest = APP / "resources/views/layouts/guest.blade.php"
+    css_path = APP / "public/assets/css/cortendesk.css"
+    markup = login_downloads_markup()
+    replacement = (
+        "            @endif\n"
+        "        </div>\n"
+        "    </div>\n"
+        + markup
+        + "@endsection\n"
+    )
+    replace_exact(login, _LOGIN_DOWNLOAD_ANCHOR, replacement, 1)
+
+    css_file = require_file(css_path)
+    css = css_file.read_text(encoding="utf-8")
+    marker = "BRM View — login downloads"
+    if marker in css:
+        die("cortendesk.css already contains the login download block")
+    if not css.endswith("\n"):
+        css += "\n"
+    css_file.write_text(css + DOWNLOAD_CSS, encoding="utf-8")
+
+    text = read_text(login)
+    for required in (
+        "@csrf",
+        'method="POST"',
+        "route('login.attempt')",
+        'name="username"',
+        'name="password"',
+        'type="submit"',
+        "route('downloads.index')",
+        "Baixar BRM View",
+    ):
+        if required not in text:
+            die(f"login view lost {required!r}")
+    if text.find("brm-dl") < text.find("@csrf") or text.rfind("@endsection") < text.find("brm-dl"):
+        die("login downloads are not under the sign-in card")
+    urls = _resolved_downloads()
+    for key in ("windows", "mac_arm", "mac_x64", "linux", "android", "all"):
+        if text.count(urls[key]) != 1:
+            die(f"login view should contain {key} URL once")
+    if urls["ios"]:
+        if text.count(urls["ios"]) != 1 or "Em breve · TestFlight" in text:
+            die("iOS URL did not replace the TestFlight pill")
+    else:
+        if "Em breve · TestFlight" not in text or '<a class="brm-dl-item brm-dl-soon"' in text:
+            die("iOS row must be the TestFlight pill, not a link")
+        if 'class="brm-dl-item brm-dl-soon"' not in text:
+            die("iOS pill is missing")
+    footer = read_text(guest)
+    if "nav.auth_footer" not in footer or "@yield('content')" not in footer:
+        die("guest layout lost the auth footer")
+    if "brm-dl" in footer:
+        die("login downloads leaked into the guest layout")
+    if marker not in read_text(css_path):
+        die("login download CSS was not written")
+
+
 def clear_compiled_views():
     views = require_dir(APP / "storage/framework/views")
     for compiled in views.glob("*.php"):
@@ -424,6 +815,7 @@ def main():
     recolor_console_css()
     recolor_webclient_css()
     rename_visible_brand()
+    inject_login_downloads()
     clear_compiled_views()
     print("brand: BRM View applied")
 

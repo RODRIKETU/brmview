@@ -13,9 +13,26 @@ COPY res/brm/logo-brm.png res/brm/logo-brm-light.png /tmp/brand/
 COPY flutter/assets/icon.png /tmp/brand/icon.png
 COPY server/brand.py /tmp/brand/brand.py
 
+# Optional /login installer URLs. Empty keeps the constant in server/brand.py.
+# BRM_DOWNLOAD_IOS empty keeps the "Em breve · TestFlight" pill.
+ARG BRM_DOWNLOAD_WINDOWS_X64=
+ARG BRM_DOWNLOAD_MACOS_ARM64=
+ARG BRM_DOWNLOAD_MACOS_X64=
+ARG BRM_DOWNLOAD_LINUX_DEB=
+ARG BRM_DOWNLOAD_ANDROID=
+ARG BRM_DOWNLOAD_DESKTOP_ALL=
+ARG BRM_DOWNLOAD_IOS=
+
 # Paths below are /app inside ghcr.io/marcpope/cortendesk:1.24.0 (tag v1.24.0).
 # brand.py exits non-zero when one of them is missing or no longer matches.
-RUN python3 /tmp/brand/brand.py \
+RUN export BRM_DOWNLOAD_WINDOWS_X64='${BRM_DOWNLOAD_WINDOWS_X64}' \
+        BRM_DOWNLOAD_MACOS_ARM64='${BRM_DOWNLOAD_MACOS_ARM64}' \
+        BRM_DOWNLOAD_MACOS_X64='${BRM_DOWNLOAD_MACOS_X64}' \
+        BRM_DOWNLOAD_LINUX_DEB='${BRM_DOWNLOAD_LINUX_DEB}' \
+        BRM_DOWNLOAD_ANDROID='${BRM_DOWNLOAD_ANDROID}' \
+        BRM_DOWNLOAD_DESKTOP_ALL='${BRM_DOWNLOAD_DESKTOP_ALL}' \
+        BRM_DOWNLOAD_IOS='${BRM_DOWNLOAD_IOS}' \
+    && python3 /tmp/brand/brand.py \
     && APP_KEY="base64:$(php -r 'echo base64_encode(random_bytes(32));')" \
        php artisan view:clear --no-interaction \
     && rm -rf /tmp/brand \
