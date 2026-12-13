@@ -1,22 +1,54 @@
-# BRM View - servidor de ID (hbbs) e relay (hbbr) em view.brmbrasil.com
-# Imagem oficial do RustDesk Server OSS (AGPL-3.0), sem modificações.
+# BRM View — console CortenDesk 1.24.0 com a marca BRM, em view.brmbrasil.com.
+# O Portainer (stack via repositório) constrói a imagem a partir deste repositório.
 services:
-  hbbs:
-    container_name: brmview-hbbs
-    image: rustdesk/rustdesk-server:latest
-    command: hbbs -k _
-    volumes:
-      - /opt/brmview/data:/root
-    network_mode: host
-    depends_on:
-      - hbbr
+  cortendesk:
+    container_name: brmview-console
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: brmview-console:1.24.0
     restart: unless-stopped
+    environment:
+      APP_URL: https://view.brmbrasil.com
+      APP_NAME: "BRM View"
+      APP_LOCALE: pt_BR
+      CORTENDESK_ADMIN_USER: admin
+      CORTENDESK_ADMIN_PASSWORD: "${ADMIN_PASSWORD:?defina ADMIN_PASSWORD na stack do Portainer}"
+      CORTENDESK_NATIVE_WEBCLIENT: "true"
+      CORTENDESK_WS_ID_URL: wss://view.brmbrasil.com/ws/id
+      CORTENDESK_WS_RELAY_URL: wss://view.brmbrasil.com/ws/relay
+      CORTENDESK_WEBCLIENT_AB_PASSWORDS: "true"
+    ports:
+      - "21115:21115"
+      - "21116:21116"
+      - "21116:21116/udp"
+      - "21117:21117"
+    volumes:
+      - cortendesk-data:/data
+      - /opt/brmview/data:/data/rustdesk
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.middlewares.brmview-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.brmview-https.redirectscheme.permanent=true
+      - traefik.http.routers.brmview-http.entrypoints=web
+      - traefik.http.routers.brmview-http.rule=Host(`view.brmbrasil.com`)
+      - traefik.http.routers.brmview-http.middlewares=brmview-https
+      - traefik.http.routers.brmview-http.service=brmview
+      - traefik.http.routers.brmview.entrypoints=websecure
+      - traefik.http.routers.brmview.rule=Host(`view.brmbrasil.com`)
+      - traefik.http.routers.brmview.tls=true
+      - traefik.http.routers.brmview.tls.certresolver=myresolver
+      - traefik.http.routers.brmview.service=brmview
+      - traefik.http.services.brmview.loadbalancer.server.port=8080
+    networks:
+      - traefik
+      - default
 
-  hbbr:
-    container_name: brmview-hbbr
-    image: rustdesk/rustdesk-server:latest
-    command: hbbr -k _
-    volumes:
-      - /opt/brmview/data:/root
-    network_mode: host
-    restart: unless-stopped
+volumes:
+  cortendesk-data:
+
+networks:
+  traefik:
+    external: true
+  default: {}
