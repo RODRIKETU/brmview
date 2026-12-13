@@ -8,7 +8,7 @@ Dados e chaves ficam em `/opt/brmview/data` no VPS.
 2. Portainer > Stacks > Add stack > **Repository**:
    - Name: `brmview`
    - Repository URL: `https://github.com/RODRIKETU/brmview`
-   - Repository reference: `refs/heads/master`
+   - Repository reference: `refs/heads/main`
    - Compose path: `server/docker-compose.yml`
    - Authentication: desligado (o repositório é público, como pede a AGPL).
    - Opcional: **GitOps updates** para o Portainer reaplicar a stack quando este arquivo mudar.
