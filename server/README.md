@@ -10,7 +10,7 @@ Dados e chaves ficam em `/opt/brmview/data` no VPS.
    - Repository URL: `https://github.com/RODRIKETU/brmview`
    - Repository reference: `refs/heads/master`
    - Compose path: `server/docker-compose.yml`
-   - Authentication: ligado, usuário `RODRIKETU` e um token do GitHub (fine-grained, só leitura de *Contents* deste repositório), porque o repositório é privado.
+   - Authentication: desligado (o repositório é público, como pede a AGPL).
    - Opcional: **GitOps updates** para o Portainer reaplicar a stack quando este arquivo mudar.
 3. Deploy the stack.
 
