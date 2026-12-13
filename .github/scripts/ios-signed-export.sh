@@ -37,7 +37,7 @@ fi
 
 # Release.xcconfig is also the Profile base config. Drop the file on exit so a
 # failed archive does not leave distribution signing on the next device build.
-signing_xcconfig="${ios_dir}/Flutter/Signing.xcconfig"
+signing_xcconfig="${PWD}/Flutter/Signing.xcconfig"
 trap 'rm -f "$signing_xcconfig"' EXIT
 
 cat > "$signing_xcconfig" <<EOF
