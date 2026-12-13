@@ -125,6 +125,35 @@ class IosExportOptionsTests(unittest.TestCase):
         self.assertNotIn("-allowProvisioningDeviceRegistration", signed_export)
         self.assertNotIn("CODE_SIGN_STYLE=Automatic", signed_export)
         self.assertIn("CODE_SIGN_STYLE=Manual", signed_export)
+        commands = signed_export.split("xcodebuild")
+        self.assertEqual(len(commands), 3)
+        runner_signing, archive_invocation = commands[0], commands[1]
+        self.assertIn("archive", archive_invocation)
+        self.assertNotIn("PROVISIONING_PROFILE", archive_invocation)
+        self.assertNotIn("CODE_SIGN_STYLE", archive_invocation)
+        self.assertNotIn("CODE_SIGN_IDENTITY", archive_invocation)
+        self.assertNotIn("CODE_SIGNING_ALLOWED", archive_invocation)
+        self.assertIn("Flutter/Signing.xcconfig", runner_signing)
+        self.assertIn("CODE_SIGN_STYLE=Manual", runner_signing)
+        self.assertIn("CODE_SIGN_IDENTITY=Apple Distribution", runner_signing)
+        self.assertIn(
+            "CODE_SIGN_IDENTITY[sdk=iphoneos*]=Apple Distribution",
+            runner_signing,
+        )
+        self.assertIn("PROVISIONING_PROFILE_SPECIFIER=${profile_uuid}", runner_signing)
+        release_xcconfig = (
+            ROOT / "flutter/ios/Flutter/Release.xcconfig"
+        ).read_text(encoding="utf-8")
+        self.assertIn('#include? "Signing.xcconfig"', release_xcconfig)
+        podfile = (ROOT / "flutter/ios/Podfile").read_text(encoding="utf-8")
+        self.assertIn("config.build_settings['PROVISIONING_PROFILE_SPECIFIER'] = ''", podfile)
+        self.assertIn("config.build_settings['PROVISIONING_PROFILE'] = ''", podfile)
+        self.assertIn("config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'", podfile)
+        entitlements = (ROOT / "flutter/ios/Runner/Runner.entitlements").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("aps-environment", entitlements)
+        self.assertNotIn("com.apple.developer.networking.wifi-info", entitlements)
 
 
 if __name__ == "__main__":
