@@ -1,25 +1,28 @@
-# Servidor BRM View (view.brmbrasil.com)
+# Console BRM View (view.brmbrasil.com)
 
-`docker-compose.yml` sobe o hbbs (IDs) e o hbbr (relay) do RustDesk Server OSS, sem modificações.
-Dados e chaves ficam em `/opt/brmview/data` no VPS.
+Imagem `brmview-console:1.24.0`, construída em cima de `ghcr.io/marcpope/cortendesk:1.24.0` com a marca BRM View (logos, favicon, cor e textos). O entrypoint, o nginx, o supervisord e os volumes `/data` e `/data/rustdesk` são os da imagem original: o hbbs e o hbbr continuam dentro do mesmo container.
 
 ## Deploy no Portainer via repositório
-1. No VPS: `mkdir -p /opt/brmview/data`.
-2. Portainer > Stacks > Add stack > **Repository**:
+
+1. No VPS: `mkdir -p /opt/brmview/data`. As chaves já geradas (`id_ed25519`, `id_ed25519.pub`) ficam nessa pasta e são reaproveitadas.
+2. Se a stack antiga (`brmview-hbbs` / `brmview-hbbr`) ainda estiver no ar, pare-a antes: as portas 21115–21117 não podem ficar com dois processos.
+3. A rede Docker `traefik` precisa existir (externa).
+4. Portainer > Stacks > Add stack > **Repository**:
    - Name: `brmview`
    - Repository URL: `https://github.com/RODRIKETU/brmview`
    - Repository reference: `refs/heads/main`
    - Compose path: `server/docker-compose.yml`
-   - Authentication: desligado (o repositório é público, como pede a AGPL).
-   - Opcional: **GitOps updates** para o Portainer reaplicar a stack quando este arquivo mudar.
-3. Deploy the stack.
+   - Authentication: desligado (o repositório é público).
+   - **Environment variables**: `ADMIN_PASSWORD` = senha do usuário `admin` da console. Sem essa variável o container sobe com senha vazia.
+   - Opcional: **GitOps updates** para o Portainer reconstruir a stack quando este arquivo mudar.
+5. Deploy the stack. O Portainer constrói `server/Dockerfile` (contexto na raiz do repositório).
 
-## Firewall (hPanel > VPS > Segurança > Firewall)
-TCP 21115, 21116, 21117 e UDP 21116. TCP 21118 e 21119 só para cliente web.
+Traefik publica `https://view.brmbrasil.com` (entrypoint `web` redireciona para `websecure`, certresolver `myresolver`, porta interna 8080). As portas 21118 e 21119 não são publicadas: o nginx do container já faz a ponte `/ws/id` e `/ws/relay`.
+
+## Firewall
+
+TCP 21115, 21116, 21117 e UDP 21116. O HTTPS da console entra pelo Traefik (443).
 
 ## Chave pública
-Portainer > Containers > `brmview-hbbs` > Logs, linha `Key: ...`, ou `cat /opt/brmview/data/id_ed25519.pub`.
-Guarde `id_ed25519` e `id_ed25519.pub` fora do VPS. Coloque a chave pública no segredo `RS_PUB_KEY` deste repositório (Settings > Secrets and variables > Actions).
 
-## Teste
-`nc -vz view.brmbrasil.com 21116` e `nc -vz view.brmbrasil.com 21117` devem responder.
+`cat /opt/brmview/data/id_ed25519.pub`, ou nos logs do container `brmview-console`. A chave dos clientes de desktop continua no segredo `RS_PUB_KEY` (ver `res/brm/README.md`).
