@@ -195,6 +195,7 @@ def recolor_console_css():
         "    --rd-accent-rgb: 29, 111, 214;\n"
         "    --rd-accent-soft: rgba(29, 111, 214, 0.16);\n"
         "    --rd-accent-ink: #5AA0EA;      /* text on #0b0f14 / #131a22 (AA)        */\n"
+        "    --rd-accent-ink-rgb: 90, 160, 234;\n"
         "    --rd-accent-hover: #023E83;    /* pressed fill; white label stays AA    */\n",
         1,
     )
@@ -215,6 +216,7 @@ def recolor_console_css():
         "    --rd-accent-rgb: 10, 48, 89;\n"
         "    --rd-accent-soft: rgba(10, 48, 89, 0.12);\n"
         "    --rd-accent-ink: #023E83;\n"
+        "    --rd-accent-ink-rgb: 2, 62, 131;\n"
         "    --rd-accent-hover: #023E83;\n",
         1,
     )
@@ -233,12 +235,17 @@ def recolor_console_css():
         1,
     )
     replace_exact(path, "    color: #e2652e;\n", "    color: #5AA0EA;\n", 1)
-    # Hover fill is the darker blue (white button labels). Link text cannot use
-    # that same token: #023E83 on #131a22 is about 1.7:1.
+    # Bootstrap paints <a> from the RGB tokens. Those stayed on the fill
+    # (#1D6FD6 on #131a22 is 3.6:1). Hover fill stays the darker blue so white
+    # button labels keep their contrast.
     replace_exact(
         path,
-        "    --bs-link-hover-color: var(--rd-accent-hover);\n",
-        "    --bs-link-hover-color: var(--rd-accent-ink);\n",
+        "    --bs-link-color-rgb: var(--rd-accent-rgb);\n"
+        "    --bs-link-hover-color: var(--rd-accent-hover);\n"
+        "    --bs-link-hover-color-rgb: var(--rd-accent-rgb);\n",
+        "    --bs-link-color-rgb: var(--rd-accent-ink-rgb);\n"
+        "    --bs-link-hover-color: var(--rd-accent-ink);\n"
+        "    --bs-link-hover-color-rgb: var(--rd-accent-ink-rgb);\n",
         1,
     )
     replace_exact(path, "orange glow", "blue glow", 1)
@@ -246,9 +253,47 @@ def recolor_console_css():
     for leftover in ("#e2652e", "#c9541f", "#c4551f", "#b44a18", "226, 101, 46", "201, 83, 31"):
         if leftover.lower() in text.lower():
             die(f"cortendesk.css still contains {leftover}")
-    for required in (FILL_ON_DARK, FILL_ON_LIGHT, INK_ON_DARK, INK_ON_LIGHT, "35, 136, 75"):
+    for required in (FILL_ON_DARK, FILL_ON_LIGHT, INK_ON_DARK, INK_ON_LIGHT, "90, 160, 234", "2, 62, 131", "35, 136, 75"):
         if required not in text:
             die(f"cortendesk.css is missing {required}")
+    if "--bs-link-color-rgb: var(--rd-accent-rgb)" in text or "--bs-link-hover-color-rgb: var(--rd-accent-rgb)" in text:
+        die("link RGB tokens still follow the fill colour")
+
+
+def retarget_text_accent(text):
+    """Point color:var(--rd-accent) at the ink token. Leave fills alone."""
+    needle = "color:var(--rd-accent)"
+    parts = []
+    start = 0
+    found = 0
+    while True:
+        at = text.find(needle, start)
+        if at < 0:
+            parts.append(text[start:])
+            break
+        end = at + len(needle)
+        if end < len(text) and text[end] == "-":
+            parts.append(text[start:end])
+            start = end
+            continue
+        parts.append(text[start:at])
+        parts.append("color:var(--rd-accent-ink)")
+        found += 1
+        start = end
+    return "".join(parts), found
+
+
+def exact_var_uses(text, needle):
+    found = 0
+    start = 0
+    while True:
+        at = text.find(needle, start)
+        if at < 0:
+            return found
+        end = at + len(needle)
+        if end >= len(text) or text[end] != "-":
+            found += 1
+        start = end
 
 
 def recolor_webclient_css():
@@ -259,17 +304,27 @@ def recolor_webclient_css():
     replace_exact(path, "#d35a24", INK_ON_LIGHT, 1)
     replace_exact(path, "#b74a1a", FILL_ON_LIGHT, 1)
     replace_exact(path, "rgba(201,83,31,.4)", "rgba(29,111,214,.45)", 1)
+    # Fills stay #1D6FD6 / #023E83. Text (wordmark, scale readout, file title)
+    # uses the ink, which clears AA on the dark client surfaces.
+    replace_exact(path, "--rd-accent: #1D6FD6;", "--rd-accent: #1D6FD6;--rd-accent-ink:#5AA0EA;", 1)
+    replace_exact(path, "--rd-accent: #023E83;", "--rd-accent: #023E83;--rd-accent-ink:#023E83;", 1)
     file = require_file(path)
-    file.write_text(
-        file.read_text(encoding="utf-8")
-        + "\n.rd-wordmark span,.rd-tb-name span{color:#5AA0EA}"
-        "[data-bs-theme=light] .rd-wordmark span,[data-bs-theme=light] .rd-tb-name span{color:#023E83}\n",
-        encoding="utf-8",
-    )
+    text = file.read_text(encoding="utf-8")
+    fills = exact_var_uses(text, "background:var(--rd-accent)")
+    text, texts = retarget_text_accent(text)
+    if texts != 41:
+        die(f"app.css: expected 41 text uses of --rd-accent, found {texts}")
+    if exact_var_uses(text, "background:var(--rd-accent)") != fills or fills < 1:
+        die("app.css button fills changed while recolouring text")
+    if exact_var_uses(text, "color:var(--rd-accent)") != 0:
+        die("app.css still colours text with the fill accent")
+    file.write_text(text, encoding="utf-8")
     text = read_text(path)
     for leftover in ("#e2652e", "#c9531f", "#e77e42", "#d35a24", "#b74a1a", "201,83,31"):
         if leftover.lower() in text.lower():
             die(f"app.css still contains {leftover}")
+    if "--rd-accent: #1D6FD6;" not in text or "--rd-accent-ink:#5AA0EA;" not in text:
+        die("app.css dark fill was lightened")
 
 
 def rename_visible_brand():

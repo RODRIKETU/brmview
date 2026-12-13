@@ -13,7 +13,7 @@ services:
       APP_NAME: "BRM View"
       APP_LOCALE: pt_BR
       CORTENDESK_ADMIN_USER: admin
-      CORTENDESK_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      CORTENDESK_ADMIN_PASSWORD: "${ADMIN_PASSWORD:?defina ADMIN_PASSWORD na stack do Portainer}"
       CORTENDESK_NATIVE_WEBCLIENT: "true"
       CORTENDESK_WS_ID_URL: wss://view.brmbrasil.com/ws/id
       CORTENDESK_WS_RELAY_URL: wss://view.brmbrasil.com/ws/relay

@@ -13,7 +13,7 @@ Imagem `brmview-console:1.24.0`, construída em cima de `ghcr.io/marcpope/corten
    - Repository reference: `refs/heads/main`
    - Compose path: `server/docker-compose.yml`
    - Authentication: desligado (o repositório é público).
-   - **Environment variables**: `ADMIN_PASSWORD` = senha do usuário `admin` da console. Sem essa variável o container sobe com senha vazia.
+   - **Environment variables**: `ADMIN_PASSWORD` = senha do usuário `admin` da console. O Compose recusa o deploy se ela estiver ausente ou vazia: a imagem grava essa senha só na primeira criação do admin, o login não aceita senha vazia, e reiniciar com a variável preenchida depois não corrige a conta.
    - Opcional: **GitOps updates** para o Portainer reconstruir a stack quando este arquivo mudar.
 5. Deploy the stack. O Portainer constrói `server/Dockerfile` (contexto na raiz do repositório).
 
