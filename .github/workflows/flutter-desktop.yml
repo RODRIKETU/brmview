@@ -1,0 +1,57 @@
+name: Desktop client build
+
+# Actions → Desktop client build → Run workflow.
+# Selects Flutter clients and uploads the packages from that run.
+# Sciter, riscv64, AppImage, Flatpak, and web are not built from here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows (x64 and arm64)
+        type: boolean
+        default: true
+      macos:
+        description: macOS (arm64 and x64)
+        type: boolean
+        default: true
+      linux:
+        description: Linux (x64 and arm64)
+        type: boolean
+        default: true
+      android:
+        description: Android (APK and AAB)
+        type: boolean
+        default: false
+      ios:
+        description: iOS (IPA)
+        type: boolean
+        default: false
+      release-tag:
+        description: GitHub Release tag for the uploaded packages
+        type: string
+        default: desktop
+
+jobs:
+  build:
+    # Repo Actions token defaults to read. Nested jobs that declare
+    # contents: write are rejected at startup unless this caller grants it.
+    permissions:
+      actions: write
+      contents: write
+    uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: ${{ inputs.release-tag }}
+      publish-update-metadata: false
+      build-windows: ${{ inputs.windows }}
+      build-macos: ${{ inputs.macos }}
+      build-linux: ${{ inputs.linux }}
+      build-android: ${{ inputs.android }}
+      build-ios: ${{ inputs.ios }}
+      build-sciter: false
+      build-riscv64: false
+      build-appimage: false
+      build-flatpak: false
+      build-web: false
