@@ -940,6 +940,129 @@ def clear_compiled_views():
         compiled.unlink()
 
 
+# Static store pages. nginx try_files serves /app/public before index.php,
+# so these never reach the auth middleware. See assert_static_pages_are_public.
+PUBLIC_PAGES = (
+    "privacidade.html",
+    "excluir-conta.html",
+    "suporte.html",
+    "termos.html",
+)
+_PAGE_SIGNATURE = "© 2026 BRM View · Bessa Sistema LTDA · CNPJ 48.214.136/0001-20 · Rodriketu Overcome"
+_IOS_SOON_ROW = '        <li id="brm-dl-ios">iOS <span>Em breve · TestFlight</span></li>'
+
+# Guest footer after rename_visible_brand has pointed the note at brmbrasil.com.
+# One line, and a step less top margin, so the 1280×720 login stays one screen.
+_LOGIN_LEGAL_OLD = (
+    '                    <div class="text-center mt-3">\n'
+    '                        <p class="rd-auth-note"><a href="https://brmbrasil.com/">{{ __(\'nav.auth_footer\', [\'year\' => now()->year]) }}</a></p>\n'
+    '                    </div>\n'
+)
+_LOGIN_LEGAL_NEW = (
+    '                    <div class="text-center mt-2">\n'
+    '                        <p class="rd-auth-note brm-legal mb-0"><a href="https://brmbrasil.com/">{{ __(\'nav.auth_footer\', [\'year\' => now()->year]) }}</a>'
+    ' · <a href="/privacidade.html">Privacidade</a>'
+    ' · <a href="/termos.html">Termos</a>'
+    ' · <a href="/suporte.html">Suporte</a></p>\n'
+    '                    </div>\n'
+)
+
+
+def _support_download_defaults():
+    return (
+        ("windows", URL_WINDOWS_X64),
+        ("mac_arm", URL_MACOS_ARM64),
+        ("mac_x64", URL_MACOS_X64),
+        ("linux", URL_LINUX_DEB),
+        ("android", URL_ANDROID),
+        ("all", URL_DESKTOP_ALL),
+    )
+
+
+def publish_public_pages():
+    src = require_dir(SRC / "pages")
+    public = require_dir(APP / "public")
+    for name in PUBLIC_PAGES + ("brm-legal.css",):
+        file = require_file(src / name)
+        text = file.read_text(encoding="utf-8")
+        if name.endswith(".html") and "<!-- Rodriketu Overcome -->" not in text:
+            die(f"{name} is missing the copyright signature")
+        (public / name).write_text(text, encoding="utf-8")
+
+    suporte_path = public / "suporte.html"
+    text = suporte_path.read_text(encoding="utf-8")
+    urls = _resolved_downloads()
+    for key, default in _support_download_defaults():
+        if text.count(default) != 1:
+            die(f"suporte.html should contain the {key} download URL once")
+        text = text.replace(default, urls[key], 1)
+    if "play.google.com" in urls["android"]:
+        label = ">APK assinado<"
+        if label not in text:
+            die("suporte.html is missing the Android download label")
+        text = text.replace(label, ">Play Store<", 1)
+    if urls["ios"]:
+        if _IOS_SOON_ROW not in text:
+            die("suporte.html is missing the iOS row")
+        link = (
+            f'        <li id="brm-dl-ios"><a href="{_href(urls["ios"])}">'
+            f'iOS <span>{html.escape(_ios_meta(urls["ios"]))}</span></a></li>'
+        )
+        text = text.replace(_IOS_SOON_ROW, link, 1)
+    elif _IOS_SOON_ROW not in text:
+        die("suporte.html must keep the TestFlight note when iOS has no URL")
+    suporte_path.write_text(text, encoding="utf-8")
+
+    for name in PUBLIC_PAGES:
+        body = (public / name).read_text(encoding="utf-8")
+        if 'lang="pt-BR"' not in body:
+            die(f"{name} is not pt-BR")
+        if _PAGE_SIGNATURE not in body or "contato@digmidia.com" not in body:
+            die(f"{name} is missing the footer or the contact email")
+        for other in PUBLIC_PAGES:
+            if f'href="/{other}"' not in body:
+                die(f"{name} does not link to {other}")
+    suporte = (public / "suporte.html").read_text(encoding="utf-8")
+    for key, _default in _support_download_defaults():
+        if suporte.count(urls[key]) != 1:
+            die(f"suporte.html should contain the resolved {key} URL once")
+    if not urls["ios"] and "Em breve · TestFlight" not in suporte:
+        die("suporte.html lost the TestFlight note")
+
+
+def inject_login_legal_links():
+    guest = APP / "resources/views/layouts/guest.blade.php"
+    replace_exact(guest, _LOGIN_LEGAL_OLD, _LOGIN_LEGAL_NEW, 1)
+    text = read_text(guest)
+    for path in ("/privacidade.html", "/termos.html", "/suporte.html"):
+        if text.count(f'href="{path}"') != 1:
+            die(f"login footer should link {path} once")
+    if "nav.auth_footer" not in text or "https://brmbrasil.com/" not in text:
+        die("login footer lost the BRM note")
+    if "brm-dl" in text:
+        die("login downloads leaked into the guest layout")
+
+
+def assert_static_pages_are_public():
+    template = Path(os.environ.get("BRAND_NGINX", "/etc/nginx/nginx.conf.template"))
+    text = read_text(template)
+    if "root /app/public;" not in text:
+        die("nginx root is not /app/public")
+    if "try_files $uri $uri/ /index.php?$query_string;" not in text:
+        die("nginx does not serve an existing file before PHP")
+    try_at = text.find("try_files $uri $uri/ /index.php?$query_string;")
+    root_at = text.find("root /app/public;")
+    if root_at < 0 or try_at < root_at:
+        die("try_files is not the public-file handler for /app/public")
+    routes = read_text(APP / "routes/web.php")
+    for name in PUBLIC_PAGES:
+        if name in routes:
+            die(f"routes/web.php mentions {name}; it would not stay a static file")
+        page = APP / "public" / name
+        if not page.is_file() or page.stat().st_size < 500:
+            die(f"{page} was not published")
+
+
 def main():
     write_logos()
     write_manifest()
@@ -948,6 +1071,9 @@ def main():
     rename_visible_brand()
     retarget_login_background()
     inject_login_downloads()
+    publish_public_pages()
+    inject_login_legal_links()
+    assert_static_pages_are_public()
     clear_compiled_views()
     print("brand: BRM View applied")
 
