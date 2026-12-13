@@ -1,0 +1,22 @@
+# BRM View - servidor de ID (hbbs) e relay (hbbr) em view.brmbrasil.com
+# Imagem oficial do RustDesk Server OSS (AGPL-3.0), sem modificações.
+services:
+  hbbs:
+    container_name: brmview-hbbs
+    image: rustdesk/rustdesk-server:latest
+    command: hbbs -k _
+    volumes:
+      - /opt/brmview/data:/root
+    network_mode: host
+    depends_on:
+      - hbbr
+    restart: unless-stopped
+
+  hbbr:
+    container_name: brmview-hbbr
+    image: rustdesk/rustdesk-server:latest
+    command: hbbr -k _
+    volumes:
+      - /opt/brmview/data:/root
+    network_mode: host
+    restart: unless-stopped
