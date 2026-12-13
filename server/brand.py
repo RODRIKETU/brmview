@@ -505,8 +505,9 @@ ICON_DOWNLOAD = _svg(
 )
 
 DOWNLOAD_CSS = """
-/* BRM View — login downloads. The sign-in card stays a sign-in card;
-   this block sits under it, on the same column, in both themes. */
+/* BRM View — login downloads. The sign-in card stays a sign-in card.
+   Below 820px this block sits under it. From 820px the two cards share
+   one row so a 1280×720 desktop shows the page without scrolling. */
 .rd-auth-bg .brm-dl.card {
     border-top-width: 2px;
     border-top-color: var(--rd-accent);
@@ -656,6 +657,42 @@ a.brm-dl-item:focus-visible .brm-dl-go {
         transition: none;
     }
 }
+@media (min-width: 820px) {
+    .rd-auth-page:has(.brm-dl) > .container {
+        max-width: 888px;
+    }
+    .rd-auth-page:has(.brm-dl) > .container > .row {
+        margin-left: 0;
+        margin-right: 0;
+        justify-content: center;
+    }
+    .rd-auth-page:has(.brm-dl) .col-xxl-4 {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 20px;
+        align-items: stretch;
+        width: 100%;
+        max-width: 840px;
+        flex: 0 0 auto;
+        margin-inline: auto;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    .rd-auth-page:has(.brm-dl) .col-xxl-4 > .card:not(.brm-dl) {
+        grid-column: 1;
+        grid-row: 1;
+        margin-bottom: 0;
+    }
+    .rd-auth-page:has(.brm-dl) .col-xxl-4 > .brm-dl {
+        grid-column: 2;
+        grid-row: 1;
+        margin-bottom: 0;
+    }
+    .rd-auth-page:has(.brm-dl) .col-xxl-4 > .text-center {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}
 """
 
 # The card close of resources/views/auth/login.blade.php in CortenDesk 1.24.0.
@@ -756,6 +793,88 @@ def login_downloads_markup():
     return "".join(pad + line if line else line for line in markup.splitlines(True))
 
 
+# CortenDesk 1.24.0 paints the signed-out pages with login-bkg.jpg (an
+# orange circuit photograph) on body.rd-auth-bg::before. The SVG is an
+# overlay; the slate behind it is this rule, so light mode can swap the
+# field without a second asset.
+_LOGIN_BG_OLD = (
+    "body.rd-auth-bg {\n"
+    "    background-color: #171d29;\n"
+    "}\n"
+    "body.rd-auth-bg::before {\n"
+    "    content: \"\";\n"
+    "    position: fixed;\n"
+    "    inset: 0;\n"
+    "    z-index: -1;\n"
+    "    background: url('../images/login-bkg.jpg') center center / cover no-repeat;\n"
+    "}\n"
+)
+
+_LOGIN_BG_NEW = (
+    "body.rd-auth-bg {\n"
+    "    background-color: #070d19;\n"
+    "}\n"
+    "body.rd-auth-bg::before {\n"
+    "    content: \"\";\n"
+    "    position: fixed;\n"
+    "    inset: 0;\n"
+    "    z-index: -1;\n"
+    "    background-color: #070d19;\n"
+    "    background-image:\n"
+    "        url('../images/brm-login-bg.svg'),\n"
+    "        radial-gradient(980px 560px at 8% 0%, rgba(37, 99, 235, 0.28), transparent 68%),\n"
+    "        radial-gradient(820px 520px at 100% 100%, rgba(16, 185, 129, 0.16), transparent 70%),\n"
+    "        radial-gradient(640px 400px at 96% 8%, rgba(6, 182, 212, 0.14), transparent 70%),\n"
+    "        linear-gradient(180deg, #070d19 0%, #0b1220 54%, #070d19 100%);\n"
+    "    background-position: center center;\n"
+    "    background-size: cover;\n"
+    "    background-repeat: no-repeat;\n"
+    "}\n"
+    "html[data-bs-theme=\"light\"] body.rd-auth-bg,\n"
+    "html[data-bs-theme=\"light\"] body.rd-auth-bg::before {\n"
+    "    background-color: #e7eef6;\n"
+    "}\n"
+    "html[data-bs-theme=\"light\"] body.rd-auth-bg::before {\n"
+    "    background-image:\n"
+    "        url('../images/brm-login-bg.svg'),\n"
+    "        radial-gradient(980px 560px at 8% 0%, rgba(37, 99, 235, 0.16), transparent 68%),\n"
+    "        radial-gradient(820px 520px at 100% 100%, rgba(16, 185, 129, 0.12), transparent 70%),\n"
+    "        radial-gradient(640px 400px at 96% 8%, rgba(6, 182, 212, 0.12), transparent 70%),\n"
+    "        linear-gradient(180deg, #f3f7fb 0%, #e7eef6 52%, #dbe6f2 100%);\n"
+    "}\n"
+    "html[data-bs-theme=\"light\"] .rd-auth-note {\n"
+    "    color: rgba(22, 32, 44, 0.72);\n"
+    "}\n"
+    "html[data-bs-theme=\"light\"] .rd-auth-note a:hover,\n"
+    "html[data-bs-theme=\"light\"] .rd-auth-note a:focus-visible {\n"
+    "    color: #023E83;\n"
+    "}\n"
+)
+
+
+def retarget_login_background():
+    asset = require_file(APP / "public/assets/images/brm-login-bg.svg")
+    svg = asset.read_text(encoding="utf-8")
+    if "<svg" not in svg or len(svg) < 800:
+        die("brm-login-bg.svg is not a usable background")
+    folded = svg.lower()
+    for banned in ("#e2652e", "#c9541f", "#f59e0b", "#f97316", "#fbbf24", "orange", "amber"):
+        if banned in folded:
+            die(f"login background still has {banned}")
+    for required in ("#2563eb", "#38bdf8", "#10b981", "#06b6d4", "#070d19", "#0b1220"):
+        if required not in folded:
+            die(f"login background is missing {required}")
+    css_path = APP / "public/assets/css/cortendesk.css"
+    replace_exact(css_path, _LOGIN_BG_OLD, _LOGIN_BG_NEW, 1)
+    css = read_text(css_path)
+    if "login-bkg.jpg" in css:
+        die("login background still points at login-bkg.jpg")
+    if css.count("brm-login-bg.svg") != 2:
+        die("login background was not retargeted for both themes")
+    if "#070d19" not in css or "#0b1220" not in css or "#e7eef6" not in css:
+        die("login background lost a BRM field colour")
+
+
 def inject_login_downloads():
     login = APP / "resources/views/auth/login.blade.php"
     guest = APP / "resources/views/layouts/guest.blade.php"
@@ -827,6 +946,7 @@ def main():
     recolor_console_css()
     recolor_webclient_css()
     rename_visible_brand()
+    retarget_login_background()
     inject_login_downloads()
     clear_compiled_views()
     print("brand: BRM View applied")

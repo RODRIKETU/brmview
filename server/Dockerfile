@@ -12,6 +12,7 @@ RUN apk add --no-cache --virtual .brand-build python3 py3-pillow \
 COPY res/brm/logo-brm.png res/brm/logo-brm-light.png /tmp/brand/
 COPY flutter/assets/icon.png /tmp/brand/icon.png
 COPY server/brand.py /tmp/brand/brand.py
+COPY server/login-bg.svg /app/public/assets/images/brm-login-bg.svg
 
 # Optional /login installer URLs. Empty keeps the constant in server/brand.py.
 # BRM_DOWNLOAD_IOS empty keeps the "Em breve · TestFlight" pill.
