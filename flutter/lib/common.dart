@@ -65,6 +65,23 @@ var isMobile = isAndroid || isIOS;
 var version = '';
 int androidVersion = 0;
 
+const kBrmWebsiteUrl = 'https://view.brmbrasil.com';
+const kBrmPrivacyUrl = 'https://view.brmbrasil.com/privacidade.html';
+const kBrmSupportUrl = 'https://view.brmbrasil.com/suporte.html';
+const kBrmSourceUrl = 'https://github.com/RODRIKETU/brmview';
+
+String aboutBrmViewTitle() {
+  var lang = bind.mainGetLocalOption(key: kCommConfKeyLang).toLowerCase();
+  if (lang.isEmpty || lang == 'default') {
+    lang = WidgetsBinding.instance.platformDispatcher.locale.languageCode
+        .toLowerCase();
+  }
+  if (lang == 'pt' || lang == 'br' || lang.startsWith('pt')) {
+    return 'Sobre o BRM View';
+  }
+  return 'About BRM View';
+}
+
 // Only used on Linux.
 // `windowManager.setResizable(false)` will reset the window size to the default size on Linux.
 // https://stackoverflow.com/questions/8193613/gtk-window-resize-disable-without-going-back-to-default
@@ -3786,12 +3803,12 @@ Widget loadPowered(BuildContext context) {
     cursor: SystemMouseCursors.click,
     child: GestureDetector(
       onTap: () {
-        launchUrl(Uri.parse('https://rustdesk.com'));
+        launchUrl(Uri.parse(kBrmSourceUrl));
       },
       child: Opacity(
           opacity: 0.5,
           child: Text(
-            translate("powered_by_me"),
+            'Baseado no RustDesk (AGPL-3.0)',
             overflow: TextOverflow.clip,
             style: Theme.of(context)
                 .textTheme
@@ -4050,7 +4067,6 @@ get defaultOptionAccessMode => isCustomClient ? 'custom' : '';
 get defaultOptionApproveMode => isCustomClient ? 'password-click' : '';
 
 bool whitelistNotEmpty() {
-  // https://rustdesk.com/docs/en/self-host/client-configuration/advanced-settings/#whitelist
   final v = bind.mainGetOptionSync(key: kOptionWhitelist);
   return v != '' && v != ',';
 }
