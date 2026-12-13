@@ -1094,7 +1094,11 @@ jobs:
           set -euo pipefail
           python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "profile.mobileprovision").write_bytes(base64.b64decode(os.environ["IOS_PROVISIONING_PROFILE_BASE64"]))'
           security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
-          xcode_version="$(xcodebuild -version | awk '/^Xcode / { print $2; exit }')"
+          # `xcodebuild -version` prints a second "Build version" line. awk's
+          # exit closes the pipe while that write is still in flight, and
+          # xcodebuild aborts with NSFileHandleOperationException (exit 134).
+          xcode_version_output="$(xcodebuild -version)"
+          xcode_version="$(awk '/^Xcode / { print $2; exit }' <<< "$xcode_version_output")"
           method="$(python3 .github/scripts/ios_export_options.py --xcode-version "$xcode_version")"
           python3 .github/scripts/ios_export_options.py \
             --profile "$RUNNER_TEMP/profile.plist" \
