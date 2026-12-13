@@ -37,12 +37,14 @@ FILL_ON_DARK = "#1D6FD6"
 FILL_ON_LIGHT = "#0A3059"
 INK_ON_LIGHT = "#023E83"
 
-# Installers baked into the /login page, under the sign-in card. Change a
-# URL here, or set the matching BRM_DOWNLOAD_* variable when building the
-# image (the ARG lines in server/Dockerfile). Leave URL_IOS empty for the
-# "Em breve · TestFlight" pill; an https URL turns that pill into a link.
-# A Play Store URL (play.google.com) swaps the Android note to "Play Store",
-# and an App Store URL (apps.apple.com) swaps the iOS note to "App Store".
+# Installers baked into the /login page and into /suporte.html. Change a URL
+# here, or set the matching BRM_DOWNLOAD_* variable when building the image
+# (the ARG lines in server/Dockerfile). Both pages are generated from these
+# values; suporte.html only keeps a marker, so it does not have to repeat the
+# current URL. Leave URL_IOS empty for the "Em breve · TestFlight" pill; an
+# https URL turns that pill into a link. A Play Store URL (play.google.com)
+# swaps the Android note to "Play Store", and an App Store URL
+# (apps.apple.com) swaps the iOS note to "App Store".
 URL_WINDOWS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.exe"
 URL_MACOS_ARM64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-aarch64.dmg"
 URL_MACOS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.dmg"
@@ -950,6 +952,7 @@ PUBLIC_PAGES = (
 )
 _PAGE_SIGNATURE = "© 2026 BRM View · Bessa Sistema LTDA · CNPJ 48.214.136/0001-20 · Rodriketu Overcome"
 _IOS_SOON_ROW = '        <li id="brm-dl-ios">iOS <span>Em breve · TestFlight</span></li>'
+_SUPPORT_DOWNLOADS = "      <!-- brm-downloads -->\n      <!-- /brm-downloads -->\n"
 
 # Guest footer after rename_visible_brand has pointed the note at brmbrasil.com.
 # One line, and a step less top margin, so the 1280×720 login stays one screen.
@@ -968,15 +971,65 @@ _LOGIN_LEGAL_NEW = (
 )
 
 
-def _support_download_defaults():
+def _download_row(name, meta, url):
     return (
-        ("windows", URL_WINDOWS_X64),
-        ("mac_arm", URL_MACOS_ARM64),
-        ("mac_x64", URL_MACOS_X64),
-        ("linux", URL_LINUX_DEB),
-        ("android", URL_ANDROID),
-        ("all", URL_DESKTOP_ALL),
+        f'        <li><a href="{_href(url)}">{html.escape(name)} '
+        f"<span>{html.escape(meta)}</span></a></li>"
     )
+
+
+def _anchor_hrefs(block):
+    found = []
+    needle = '<a href="'
+    start = 0
+    while True:
+        at = block.find(needle, start)
+        if at < 0:
+            return found
+        value_at = at + len(needle)
+        end = block.find('"', value_at)
+        if end < 0:
+            die("support download markup has an unclosed href")
+        found.append(block[value_at:end])
+        start = end + 1
+
+
+def _support_downloads_markup(urls):
+    android_meta = _android_meta(urls["android"])
+    rows = [
+        _download_row("Windows", "x64 · .exe", urls["windows"]),
+        _download_row("macOS", "Apple Silicon · .dmg", urls["mac_arm"]),
+        _download_row("macOS", "Intel · .dmg", urls["mac_x64"]),
+        _download_row("Linux", "x64 · .deb", urls["linux"]),
+        _download_row("Android", android_meta, urls["android"]),
+    ]
+    expected = [
+        urls["windows"],
+        urls["mac_arm"],
+        urls["mac_x64"],
+        urls["linux"],
+        urls["android"],
+    ]
+    if urls["ios"]:
+        rows.append(_download_row("iOS", _ios_meta(urls["ios"]), urls["ios"]))
+        expected.append(urls["ios"])
+    else:
+        rows.append(_IOS_SOON_ROW)
+    expected.append(urls["all"])
+    block = (
+        "      <ul class=\"dl\">\n"
+        + "\n".join(rows)
+        + "\n      </ul>\n"
+        + f'      <p class="more"><a href="{_href(urls["all"])}">'
+        + "Todas as versões · MSI, ARM64, RPM e Arch</a></p>\n"
+    )
+    if _anchor_hrefs(block) != [_href(url) for url in expected]:
+        die("support download hrefs do not match the resolved URLs")
+    if not urls["ios"] and _IOS_SOON_ROW not in block:
+        die("support downloads lost the TestFlight note")
+    if f"<span>{html.escape(android_meta)}</span>" not in block:
+        die("support downloads lost the Android label")
+    return block
 
 
 def publish_public_pages():
@@ -991,26 +1044,11 @@ def publish_public_pages():
 
     suporte_path = public / "suporte.html"
     text = suporte_path.read_text(encoding="utf-8")
+    if text.count(_SUPPORT_DOWNLOADS) != 1:
+        die("suporte.html is missing the download marker")
     urls = _resolved_downloads()
-    for key, default in _support_download_defaults():
-        if text.count(default) != 1:
-            die(f"suporte.html should contain the {key} download URL once")
-        text = text.replace(default, urls[key], 1)
-    if "play.google.com" in urls["android"]:
-        label = ">APK assinado<"
-        if label not in text:
-            die("suporte.html is missing the Android download label")
-        text = text.replace(label, ">Play Store<", 1)
-    if urls["ios"]:
-        if _IOS_SOON_ROW not in text:
-            die("suporte.html is missing the iOS row")
-        link = (
-            f'        <li id="brm-dl-ios"><a href="{_href(urls["ios"])}">'
-            f'iOS <span>{html.escape(_ios_meta(urls["ios"]))}</span></a></li>'
-        )
-        text = text.replace(_IOS_SOON_ROW, link, 1)
-    elif _IOS_SOON_ROW not in text:
-        die("suporte.html must keep the TestFlight note when iOS has no URL")
+    block = _support_downloads_markup(urls)
+    text = text.replace(_SUPPORT_DOWNLOADS, block, 1)
     suporte_path.write_text(text, encoding="utf-8")
 
     for name in PUBLIC_PAGES:
@@ -1023,10 +1061,14 @@ def publish_public_pages():
             if f'href="/{other}"' not in body:
                 die(f"{name} does not link to {other}")
     suporte = (public / "suporte.html").read_text(encoding="utf-8")
-    for key, _default in _support_download_defaults():
-        if suporte.count(urls[key]) != 1:
-            die(f"suporte.html should contain the resolved {key} URL once")
-    if not urls["ios"] and "Em breve · TestFlight" not in suporte:
+    start = suporte.find('      <ul class="dl">')
+    end = suporte.find("Todas as versões · MSI, ARM64, RPM e Arch</a></p>\n", start)
+    if start < 0 or end < 0:
+        die("suporte.html lost the download list")
+    published = suporte[start:end]
+    if _anchor_hrefs(published) != _anchor_hrefs(block):
+        die("published support hrefs do not match the resolved URLs")
+    if not urls["ios"] and "Em breve · TestFlight" not in published:
         die("suporte.html lost the TestFlight note")
 
 
