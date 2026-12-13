@@ -513,6 +513,7 @@ DOWNLOAD_CSS = """
 }
 .brm-dl,
 .brm-dl-list,
+.brm-dl-list > li,
 .brm-dl-item {
     min-width: 0;
     max-width: 100%;
@@ -535,6 +536,9 @@ DOWNLOAD_CSS = """
     display: flex;
     flex-direction: column;
     gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
 }
 .brm-dl-item {
     display: flex;
@@ -670,24 +674,32 @@ def _file_title(url):
     return f' title="{html.escape(base, quote=True)}"'
 
 
+def _href(url):
+    return html.escape(url, quote=True)
+
+
 def _download_link(icon, name, meta, url):
     return (
-        f'<a class="brm-dl-item" role="listitem" href="{html.escape(url, quote=True)}"{_file_title(url)}>\n'
-        f'  <span class="brm-dl-icon">{icon}</span>\n'
-        f'  <span class="brm-dl-name">{html.escape(name)}</span>\n'
-        f'  <span class="brm-dl-meta">{html.escape(meta)}</span>\n'
-        f'  <span class="brm-dl-go">{ICON_DOWNLOAD}</span>\n'
-        "</a>"
+        "<li>\n"
+        f'  <a class="brm-dl-item" href="{_href(url)}"{_file_title(url)}>\n'
+        f'    <span class="brm-dl-icon">{icon}</span>\n'
+        f'    <span class="brm-dl-name">{html.escape(name)}</span>\n'
+        f'    <span class="brm-dl-meta">{html.escape(meta)}</span>\n'
+        f'    <span class="brm-dl-go">{ICON_DOWNLOAD}</span>\n'
+        "  </a>\n"
+        "</li>"
     )
 
 
 def _download_soon(icon, name, pill):
     return (
-        '<span class="brm-dl-item brm-dl-soon" role="listitem">\n'
-        f'  <span class="brm-dl-icon">{icon}</span>\n'
-        f'  <span class="brm-dl-name">{html.escape(name)}</span>\n'
-        f'  <span class="brm-dl-pill">{html.escape(pill)}</span>\n'
-        "</span>"
+        "<li>\n"
+        '  <span class="brm-dl-item brm-dl-soon">\n'
+        f'    <span class="brm-dl-icon">{icon}</span>\n'
+        f'    <span class="brm-dl-name">{html.escape(name)}</span>\n'
+        f'    <span class="brm-dl-pill">{html.escape(pill)}</span>\n'
+        "  </span>\n"
+        "</li>"
     )
 
 
@@ -729,9 +741,9 @@ def login_downloads_markup():
         '  <div class="card-body">\n'
         '    <p id="brm-dl-title" class="brm-dl-title">Baixar BRM View</p>\n'
         '    <p class="brm-dl-lead">Para o computador ou o celular.</p>\n'
-        '    <div class="brm-dl-list" role="list">\n'
+        '    <ul class="brm-dl-list">\n'
         f"{indented}\n"
-        "    </div>\n"
+        "    </ul>\n"
         '    <p class="brm-dl-more"><a href="'
         f'{catalog}" target="_blank" rel="noopener noreferrer">'
         "Todas as versões · MSI, ARM64, RPM e Arch</a></p>\n"
@@ -784,10 +796,10 @@ def inject_login_downloads():
         die("login downloads are not under the sign-in card")
     urls = _resolved_downloads()
     for key in ("windows", "mac_arm", "mac_x64", "linux", "android", "all"):
-        if text.count(urls[key]) != 1:
+        if text.count(f'href="{_href(urls[key])}"') != 1:
             die(f"login view should contain {key} URL once")
     if urls["ios"]:
-        if text.count(urls["ios"]) != 1 or "Em breve · TestFlight" in text:
+        if text.count(f'href="{_href(urls["ios"])}"') != 1 or "Em breve · TestFlight" in text:
             die("iOS URL did not replace the TestFlight pill")
     else:
         if "Em breve · TestFlight" not in text or '<a class="brm-dl-item brm-dl-soon"' in text:
