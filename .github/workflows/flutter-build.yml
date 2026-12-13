@@ -915,6 +915,18 @@ jobs:
           files: |
             ./SignOutput/rustdesk-*.exe
 
+  test-ios-export-options:
+    name: test iOS export options
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Test iOS export options
+        run: python3 .github/scripts/test_ios_export_options.py
+
   build-rustdesk-ios:
     if: ${{ inputs.upload-artifact && inputs.build-ios }}
     name: build rustdesk ios ipa
@@ -1042,6 +1054,27 @@ jobs:
           tag_name: ${{ env.TAG_NAME }}
           files: flutter/build/ios/BRMView-unsigned.ipa
 
+      - name: Check iOS signing secrets
+        shell: bash
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$IOS_P12_BASE64" ] && [ -z "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "::error::IOS_P12_BASE64 is set but IOS_PROVISIONING_PROFILE_BASE64 is empty."
+            exit 1
+          fi
+          if [ -z "$IOS_P12_BASE64" ] && [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "::error::IOS_PROVISIONING_PROFILE_BASE64 is set but IOS_P12_BASE64 is empty."
+            exit 1
+          fi
+          if [ -n "$IOS_P12_BASE64" ] && [ -z "$IOS_P12_PASSWORD" ]; then
+            echo "::error::IOS_P12_PASSWORD is required when IOS_P12_BASE64 is set."
+            exit 1
+          fi
+
       - name: Import iOS distribution certificate
         if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
         uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071 # v1
@@ -1058,32 +1091,50 @@ jobs:
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
           IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
         run: |
-          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 -d > "$RUNNER_TEMP/profile.mobileprovision"
+          set -euo pipefail
+          python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "profile.mobileprovision").write_bytes(base64.b64decode(os.environ["IOS_PROVISIONING_PROFILE_BASE64"]))'
           security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
-          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")"
-          TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$RUNNER_TEMP/profile.plist")"
-          UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")"
+          xcode_version="$(xcodebuild -version | awk '/^Xcode / { print $2; exit }')"
+          method="$(python3 .github/scripts/ios_export_options.py --xcode-version "$xcode_version")"
+          python3 .github/scripts/ios_export_options.py \
+            --profile "$RUNNER_TEMP/profile.plist" \
+            --output flutter/ios/exportOptions.plist \
+            --method "$method" \
+            --write-env "$RUNNER_TEMP/ios-signing.env"
+          # shellcheck disable=SC1091
+          source "$RUNNER_TEMP/ios-signing.env"
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          cp "$RUNNER_TEMP/profile.mobileprovision" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/${IOS_PROFILE_UUID}.mobileprovision"
+          {
+            echo "IOS_TEAM_ID=${IOS_TEAM_ID}"
+            echo "IOS_PROFILE_UUID=${IOS_PROFILE_UUID}"
+          } >> "$GITHUB_ENV"
           security default-keychain -s brmview-ios.keychain
           security unlock-keychain -p "$IOS_P12_PASSWORD" brmview-ios.keychain
-          sed -i '' 's/iPhone Developer/Apple Distribution/g' flutter/ios/Runner.xcodeproj/project.pbxproj
-          sed -i '' "s/DEVELOPMENT_TEAM = HZF9JMC8YN;/DEVELOPMENT_TEAM = ${TEAM_ID};/g" flutter/ios/Runner.xcodeproj/project.pbxproj
-          PLIST="flutter/ios/exportOptions.plist"
-          rm -f "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :method string app-store" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :teamID string ${TEAM_ID}" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :signingStyle string manual" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :uploadSymbols bool false" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:com.digmidia.brmview string \"${PROFILE_NAME}\"" "$PLIST"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_P12_PASSWORD" brmview-ios.keychain
+          echo "Using profile ${IOS_PROFILE_UUID} for ${IOS_BUNDLE_ID} (team ${IOS_TEAM_ID})"
 
       - name: Build signed IPA
         if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
         shell: bash
+        env:
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
         run: |
+          set -euo pipefail
+          security default-keychain -s brmview-ios.keychain
+          security unlock-keychain -p "$IOS_P12_PASSWORD" brmview-ios.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_P12_PASSWORD" brmview-ios.keychain
           cd flutter
-          flutter build ipa --release --export-options-plist=ios/exportOptions.plist
+          flutter build ios --release --config-only --no-codesign
+          cd ..
+          bash .github/scripts/ios-signed-export.sh \
+            "$GITHUB_WORKSPACE/flutter/ios" \
+            "$GITHUB_WORKSPACE/flutter/build/ios/archive/Runner.xcarchive" \
+            "$GITHUB_WORKSPACE/flutter/build/ios/ipa" \
+            "$GITHUB_WORKSPACE/flutter/ios/exportOptions.plist" \
+            "$IOS_TEAM_ID" \
+            "$IOS_PROFILE_UUID"
 
       - name: Upload signed IPA
         if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''

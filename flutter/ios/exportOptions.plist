@@ -6,12 +6,15 @@
 	<string>app-store</string>
 	<key>signingStyle</key>
 	<string>manual</string>
+	<key>teamID</key>
+	<string>2U7T8MDLFJ</string>
 	<key>uploadSymbols</key>
 	<false/>
 	<key>provisioningProfiles</key>
 	<dict>
 		<key>com.digmidia.brmview</key>
-		<string>brmview-ios-app-store</string>
+		<!-- Signed CI replaces this with the UUID from the decoded .mobileprovision. -->
+		<string></string>
 	</dict>
 </dict>
 </plist>
