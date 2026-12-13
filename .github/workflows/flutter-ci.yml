@@ -19,6 +19,12 @@ on:
 
 jobs:
   run-ci:
+    # Repo Actions token defaults to read. Nested jobs that declare
+    # contents: write are rejected at startup unless this caller grants it.
+    permissions:
+      actions: write
+      contents: write
     uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
     with:
       upload-artifact: false

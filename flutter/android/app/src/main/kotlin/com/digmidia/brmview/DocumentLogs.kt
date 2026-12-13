@@ -1,4 +1,4 @@
-package com.carriez.flutter_hbb
+package com.digmidia.brmview
 
 import android.content.Context
 import android.content.Intent
