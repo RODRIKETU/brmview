@@ -6,6 +6,13 @@
 # Xcode sign automatically and conflict with signingStyle=manual plus a
 # distribution profile installed on the runner. This script passes neither
 # flag, and it does not set CODE_SIGN_STYLE=Automatic.
+#
+# Manual signing is written to Flutter/Signing.xcconfig, included only by the
+# Runner Release configuration. Command-line build settings apply to every
+# target in the workspace, so PROVISIONING_PROFILE / PROVISIONING_PROFILE_SPECIFIER
+# on the xcodebuild archive line are rejected by Pods targets. The
+# sdk-conditional identity cannot be passed on that line either: xcodebuild
+# splits on the first '=' and the identity becomes 'iphoneos*]=Apple Distribution'.
 
 set -euo pipefail
 
@@ -23,6 +30,21 @@ profile_uuid=$6
 
 cd "$ios_dir"
 
+if ! grep -q 'Signing\.xcconfig' Flutter/Release.xcconfig; then
+  echo "::error::Flutter/Release.xcconfig must include Signing.xcconfig" >&2
+  exit 1
+fi
+
+cat > Flutter/Signing.xcconfig <<EOF
+CODE_SIGN_STYLE=Manual
+DEVELOPMENT_TEAM=${team_id}
+CODE_SIGN_IDENTITY=Apple Distribution
+CODE_SIGN_IDENTITY[sdk=iphoneos*]=Apple Distribution
+PROVISIONING_PROFILE_SPECIFIER=${profile_uuid}
+CODE_SIGNING_ALLOWED=YES
+CODE_SIGNING_REQUIRED=YES
+EOF
+
 xcodebuild \
   -workspace Runner.xcworkspace \
   -scheme Runner \
@@ -30,14 +52,7 @@ xcodebuild \
   -sdk iphoneos \
   -destination "generic/platform=iOS" \
   -archivePath "$archive_path" \
-  archive \
-  CODE_SIGN_STYLE=Manual \
-  "DEVELOPMENT_TEAM=${team_id}" \
-  "CODE_SIGN_IDENTITY=Apple Distribution" \
-  "CODE_SIGN_IDENTITY[sdk=iphoneos*]=Apple Distribution" \
-  "PROVISIONING_PROFILE_SPECIFIER=${profile_uuid}" \
-  CODE_SIGNING_ALLOWED=YES \
-  CODE_SIGNING_REQUIRED=YES
+  archive
 
 rm -rf "$export_path"
 mkdir -p "$export_path"
