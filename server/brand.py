@@ -949,6 +949,7 @@ PUBLIC_PAGES = (
     "excluir-conta.html",
     "suporte.html",
     "termos.html",
+    "download.html",
 )
 _PAGE_SIGNATURE = "© 2026 BRM View · Bessa Sistema LTDA · CNPJ 48.214.136/0001-20 · Rodriketu Overcome"
 _IOS_SOON_ROW = '        <li id="brm-dl-ios">iOS <span>Em breve · TestFlight</span></li>'
@@ -966,7 +967,8 @@ _LOGIN_LEGAL_NEW = (
     '                        <p class="rd-auth-note brm-legal mb-0"><a href="https://brmbrasil.com/">{{ __(\'nav.auth_footer\', [\'year\' => now()->year]) }}</a>'
     ' · <a href="/privacidade.html">Privacidade</a>'
     ' · <a href="/termos.html">Termos</a>'
-    ' · <a href="/suporte.html">Suporte</a></p>\n'
+    ' · <a href="/suporte.html">Suporte</a>'
+    ' · <a href="/download.html">Downloads</a></p>\n'
     '                    </div>\n'
 )
 
@@ -1076,7 +1078,7 @@ def inject_login_legal_links():
     guest = APP / "resources/views/layouts/guest.blade.php"
     replace_exact(guest, _LOGIN_LEGAL_OLD, _LOGIN_LEGAL_NEW, 1)
     text = read_text(guest)
-    for path in ("/privacidade.html", "/termos.html", "/suporte.html"):
+    for path in ("/privacidade.html", "/termos.html", "/suporte.html", "/download.html"):
         if text.count(f'href="{path}"') != 1:
             die(f"login footer should link {path} once")
     if "nav.auth_footer" not in text or "https://brmbrasil.com/" not in text:

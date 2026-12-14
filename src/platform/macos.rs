@@ -393,8 +393,12 @@ fn correct_app_name(s: &str) -> String {
     if let Some(bundleid) = get_bundle_id() {
         s = s.replace("com.carriez.rustdesk", &bundleid);
     }
+    // The public scheme stays rustdesk:// when the installed name is BRMView.
+    const SCHEME: &str = "\u{1}rustdesk-scheme\u{1}";
+    s = s.replace("rustdesk://", SCHEME);
     s = s.replace("rustdesk", &crate::get_app_name().to_lowercase());
     s = s.replace("RustDesk", &crate::get_app_name());
+    s = s.replace(SCHEME, "rustdesk://");
     s
 }
 

@@ -1,11 +1,11 @@
 [Desktop Entry]
-Name=RustDesk
+Name=BRM View
 NoDisplay=true
 MimeType=x-scheme-handler/rustdesk;
-TryExec=rustdesk
-Exec=rustdesk %u
-Icon=rustdesk
+TryExec=brmview
+Exec=brmview %u
+Icon=brmview
 Terminal=false
 Type=Application
 StartupNotify=false
-StartupWMClass=rustdesk
+StartupWMClass=brmview

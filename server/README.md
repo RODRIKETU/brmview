@@ -19,6 +19,12 @@ Imagem `brmview-console:1.24.0`, construída em cima de `ghcr.io/marcpope/corten
 
 Traefik publica `https://view.brmbrasil.com` (entrypoint `web` redireciona para `websecure`, certresolver `myresolver`, porta interna 8080). As portas 21118 e 21119 não são publicadas: o nginx do container já faz a ponte `/ws/id` e `/ws/relay`.
 
+## Downloads
+
+`/download.html` é copiado para a imagem pelo `brand.py`, junto com as outras páginas públicas. Os instaladores não entram na imagem: a página aponta para as releases públicas do GitHub (`desktop`, `nightly` e `mobile`), com versão, tamanho e SHA-256. Não há volume nem variável de ambiente novos.
+
+Depois que a página mudar em `main`, atualize a stack `brmview` no Portainer para reconstruir `brmview-console:1.24.0`. Reiniciar o container, ou publicar de novo sem rebuild, continua servindo a imagem antiga. O tag da imagem é local; “re-pull” não traz este HTML.
+
 ## Firewall
 
 TCP 21115, 21116, 21117 e UDP 21116. O HTTPS da console entra pelo Traefik (443).
