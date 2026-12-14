@@ -36,11 +36,9 @@ services:
       - "21117:21117"
     volumes:
       - /opt/brmview-relay/id_ed25519:/root/id_ed25519:ro
-    # O Alpine desta imagem não traz nc -z. 0A é LISTEN; 21117 em hex é 527D.
+    # hbbr escuta em :21117 dual-stack, então só aparece em /proc/net/tcp6.
     healthcheck:
-      test:
-        - CMD-SHELL
-        - awk 'BEGIN{p=sprintf("%04X",21117)} $$4=="0A" && $$2 ~ ":" p "$$" {f=1} END{exit !f}' /proc/net/tcp
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 21117 || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
