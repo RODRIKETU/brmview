@@ -2909,7 +2909,9 @@ jobs:
             exit 1
           fi
           for pkg in "${pkgs[@]}"; do
-            bash .github/scripts/rename-release-asset.sh "$pkg" linux x86_64 pkg.tar.zst --copy
+            # makepkg leaves res/ root-owned, so the renamed file is written here.
+            cp "$pkg" "$(basename "$pkg")"
+            bash .github/scripts/rename-release-asset.sh "$(basename "$pkg")" linux x86_64 pkg.tar.zst --copy
           done
 
       - name: Publish archlinux package
@@ -2919,7 +2921,7 @@ jobs:
           prerelease: true
           tag_name: ${{ env.TAG_NAME }}
           files: |
-            res/BRMView-*-linux-x86_64.pkg.tar.zst
+            BRMView-*-linux-x86_64.pkg.tar.zst
 
   # Cross-built on x86_64 against Ubuntu 24.04's riscv64 ports archive, with Flutter 3.44 (the
   # Windows/macOS arm64 source patches, lock diff and bridge) and rustdesk-org's riscv64 engine.
