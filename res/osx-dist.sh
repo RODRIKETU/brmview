@@ -12,3 +12,5 @@ create-dmg --icon "BRMView.app" 200 190 --hide-extension "BRMView.app" --window-
 codesign --force --options runtime -s $MACOS_CODESIGN_IDENTITY --deep --strict rustdesk-$VERSION.dmg -vvv
 # notarize the rustdesk-${{ env.VERSION }}.dmg
 rcodesign notary-submit --api-key-path ~/.p12/api-key.json  --staple rustdesk-$VERSION.dmg
+# Rodriketu Overcome
+bash "$(dirname "$0")/../.github/scripts/rename-release-asset.sh" "rustdesk-$VERSION.dmg" macos - dmg
