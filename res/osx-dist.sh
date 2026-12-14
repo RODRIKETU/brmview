@@ -11,6 +11,6 @@ codesign --force --options runtime -s $MACOS_CODESIGN_IDENTITY --deep --strict .
 create-dmg --icon "BRMView.app" 200 190 --hide-extension "BRMView.app" --window-size 800 400 --app-drop-link 600 185 rustdesk-$VERSION.dmg ./flutter/build/macos/Build/Products/Release/BRMView.app
 codesign --force --options runtime -s $MACOS_CODESIGN_IDENTITY --deep --strict rustdesk-$VERSION.dmg -vvv
 # notarize the rustdesk-${{ env.VERSION }}.dmg
-rcodesign notary-submit --api-key-path ~/.p12/api-key.json  --staple rustdesk-$VERSION.dmg
-# Rodriketu Overcome
+# Rodriketu Overcome: a failed notary submit must fail the script. There is no set -e.
+rcodesign notary-submit --api-key-path ~/.p12/api-key.json  --staple rustdesk-$VERSION.dmg || exit $?
 bash "$(dirname "$0")/../.github/scripts/rename-release-asset.sh" "rustdesk-$VERSION.dmg" macos - dmg

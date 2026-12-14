@@ -1241,9 +1241,30 @@ pub fn is_rustdesk() -> bool {
     hbb_common::config::APP_NAME.read().unwrap().eq("RustDesk")
 }
 
+fn display_name_for_app_name(app_name: &str) -> String {
+    if app_name == "BRMView" {
+        "BRM View".to_owned()
+    } else {
+        app_name.to_owned()
+    }
+}
+
+fn uri_prefix_for_app_name(app_name: &str) -> String {
+    // The installed name is BRMView. The public scheme stays rustdesk://.
+    if app_name.eq_ignore_ascii_case("BRMView") {
+        return "rustdesk://".to_owned();
+    }
+    format!("{}://", app_name.to_lowercase())
+}
+
+#[inline]
+pub fn get_app_display_name() -> String {
+    display_name_for_app_name(&get_app_name())
+}
+
 #[inline]
 pub fn get_uri_prefix() -> String {
-    format!("{}://", get_app_name().to_lowercase())
+    uri_prefix_for_app_name(&get_app_name())
 }
 
 #[cfg(target_os = "macos")]
@@ -3110,6 +3131,15 @@ mod tests {
         self,
         time::{interval, interval_at, sleep, Duration, Instant, Interval},
     };
+
+    #[test]
+    fn brmview_keeps_the_rustdesk_scheme() {
+        assert_eq!(super::uri_prefix_for_app_name("BRMView"), "rustdesk://");
+        assert_eq!(super::uri_prefix_for_app_name("brmview"), "rustdesk://");
+        assert_eq!(super::display_name_for_app_name("BRMView"), "BRM View");
+        assert_eq!(super::uri_prefix_for_app_name("Other"), "other://");
+        assert_eq!(super::display_name_for_app_name("Other"), "Other");
+    }
 
     #[test]
     fn relay_uuid_rejects_control_bytes_but_not_other_id_formats() {
