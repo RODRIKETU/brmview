@@ -4,6 +4,8 @@
     </IncludeSearchPaths>
     <Configurations>Release</Configurations>
     <Platforms>x64;ARM64</Platforms>
+    <!-- Hosted runners cannot run ICE even after msiserver starts. -->
+    <SuppressValidation>true</SuppressValidation>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Includes.wxi" />
