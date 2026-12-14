@@ -31,9 +31,15 @@ on:
         description: GitHub Release tag for the uploaded packages
         type: string
         default: desktop
+  # Publish the Apple Silicon DMG. Removed by the next commit.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/flutter-desktop.yml
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch'
     # Repo Actions token defaults to read. Nested jobs that declare
     # contents: write are rejected at startup unless this caller grants it.
     permissions:
@@ -50,6 +56,28 @@ jobs:
       build-linux: ${{ inputs.linux }}
       build-android: ${{ inputs.android }}
       build-ios: ${{ inputs.ios }}
+      build-sciter: false
+      build-riscv64: false
+      build-appimage: false
+      build-flatpak: false
+      build-web: false
+
+  republish-macos:
+    if: github.event_name == 'push'
+    permissions:
+      actions: write
+      contents: write
+    uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: desktop
+      publish-update-metadata: false
+      build-windows: false
+      build-macos: true
+      build-linux: false
+      build-android: false
+      build-ios: false
       build-sciter: false
       build-riscv64: false
       build-appimage: false
