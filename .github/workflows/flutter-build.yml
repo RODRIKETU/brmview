@@ -967,6 +967,9 @@ jobs:
       - name: Test iOS export options
         run: python3 .github/scripts/test_ios_export_options.py
 
+      - name: Test ad-hoc macOS signing
+        run: python3 .github/scripts/test_sign_macos_adhoc.py
+
   build-rustdesk-ios:
     if: ${{ inputs.upload-artifact && inputs.build-ios }}
     name: build rustdesk ios ipa
@@ -1480,6 +1483,14 @@ jobs:
           cargo test --locked --release --lib --features "$FEATURES"
           # Opt-in, and its macOS tests run nowhere else.
           cargo test --locked --release -p clipboard --features unix-file-copy-paste
+
+      - name: Ad-hoc sign the macOS app
+        # No Developer ID cert: one ad-hoc signature, no hardened runtime.
+        # The Developer ID step below is unchanged and re-signs when a cert is set.
+        if: env.UPLOAD_ARTIFACT == 'true' && env.MACOS_P12_BASE64 == ''
+        run: |
+          bash .github/scripts/sign-macos-adhoc.sh \
+            ./flutter/build/macos/Build/Products/Release/BRMView.app
 
       - name: create unsigned dmg
         if: env.UPLOAD_ARTIFACT == 'true'
