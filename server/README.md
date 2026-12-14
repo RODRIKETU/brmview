@@ -29,6 +29,10 @@ Depois que a página mudar em `main`, atualize a stack `brmview` no Portainer pa
 
 TCP 21115, 21116, 21117 e UDP 21116. O HTTPS da console entra pelo Traefik (443).
 
+## Relays adicionais
+
+`CORTENDESK_RELAY_SERVER` na stack lista o hbbr local e mais três relays (`relay1`–`relay3.brmbrasil.com:21117`). O hbbs desta imagem aceita a lista separada por vírgula e reparte as sessões em rodízio. O cliente web continua em `wss://view.brmbrasil.com/ws/relay`. DNS, firewall, a chave privada e o deploy no Portainer: [deploy/relay/README.md](../deploy/relay/README.md).
+
 ## Chave pública
 
 `cat /opt/brmview/data/id_ed25519.pub`, ou nos logs do container `brmview-console`. A chave dos clientes de desktop continua no segredo `RS_PUB_KEY` (ver `res/brm/README.md`).

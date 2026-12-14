@@ -17,6 +17,12 @@ services:
       CORTENDESK_NATIVE_WEBCLIENT: "true"
       CORTENDESK_WS_ID_URL: wss://view.brmbrasil.com/ws/id
       CORTENDESK_WS_RELAY_URL: wss://view.brmbrasil.com/ws/relay
+      # hbbs (cortendesk-server 1.5.1) anuncia esta lista, separada por vírgula,
+      # e faz rodízio entre os que respondem em 21117/TCP. O cliente web não
+      # usa esta lista: continua em CORTENDESK_WS_RELAY_URL, no hbbr local.
+      # Uma lista salva em Settings → Server grava RELAY_SERVERS em
+      # /data/rustdesk/.env e ganha desta variável. Ver deploy/relay/README.md.
+      CORTENDESK_RELAY_SERVER: "view.brmbrasil.com:21117,relay1.brmbrasil.com:21117,relay2.brmbrasil.com:21117,relay3.brmbrasil.com:21117"
       CORTENDESK_WEBCLIENT_AB_PASSWORDS: "true"
     ports:
       - "21115:21115"
