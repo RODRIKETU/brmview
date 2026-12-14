@@ -593,12 +593,17 @@ jobs:
           msbuild-architecture: ${{ matrix.job.arch == 'aarch64' && 'arm64' || 'x86' }}
 
       - name: Start the Windows Installer service
-        # WiX ICE validation calls msiexec. On the hosted image that service is
-        # stopped, and every ICE then fails with WIX0217.
+        # WiX ICE validation calls msiexec. The hosted image keeps that service
+        # stopped, and changing its startup type is denied, so a failed start
+        # skips validation rather than failing the package that already built.
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
-          Set-Service -Name msiserver -StartupType Manual
-          Start-Service -Name msiserver
+          try {
+            Start-Service -Name msiserver -ErrorAction Stop
+          } catch {
+            Write-Host "::warning::Windows Installer service did not start: $_"
+            Add-Content -Path $env:GITHUB_ENV -Value "SUPPRESS_MSI_VALIDATION=true"
+          }
 
       - name: Build msi
         # Builds the MSI for the matrix arch. res/msi (WiX v4 + native CustomActions) carries
@@ -610,7 +615,9 @@ jobs:
           python preprocess.py --arp -d ../../rustdesk
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
-          msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
+          $msbuildArgs = @('msi.sln','-p:Configuration=Release',"-p:Platform=$msiPlatform",'/p:TargetVersion=Windows10')
+          if ($env:SUPPRESS_MSI_VALIDATION -eq 'true') { $msbuildArgs += '/p:SuppressValidation=true' }
+          msbuild @msbuildArgs
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/rustdesk-*.msi
@@ -647,8 +654,10 @@ jobs:
           pushd ./res/msi
           python preprocess.py --arp --template --revision-version 0 -d ../../rustdesk-msi-template --app-name RDAPPNAM
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
+          $msbuildArgs = @('msi.sln','-p:Configuration=Release',"-p:Platform=$msiPlatform",'/p:TargetVersion=Windows10')
+          if ($env:SUPPRESS_MSI_VALIDATION -eq 'true') { $msbuildArgs += '/p:SuppressValidation=true' }
           msbuild msi.sln -t:clean -p:Configuration=Release -p:Platform=$msiPlatform
-          msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
+          msbuild @msbuildArgs
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           popd
           mkdir ./msi-template
