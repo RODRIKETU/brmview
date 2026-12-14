@@ -1048,11 +1048,9 @@ jobs:
           if-no-files-found: error
 
       - name: Publish unsigned IPA
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: flutter/build/ios/BRMView-unsigned.ipa
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" flutter/build/ios/BRMView-unsigned.ipa
 
       - name: Check iOS signing secrets
         shell: bash
@@ -1140,6 +1138,32 @@ jobs:
             "$IOS_TEAM_ID" \
             "$IOS_PROFILE_UUID"
 
+      - name: Name the signed IPA
+        id: name-signed-ipa
+        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        shell: bash
+        run: |
+          # Rodriketu Overcome
+          set -euo pipefail
+          version_line="$(awk '/^version:/ { print $2; exit }' flutter/pubspec.yaml)"
+          name="${version_line%%+*}"
+          build="${version_line#*+}"
+          if [[ -z "$name" || "$name" == "$version_line" || -z "$build" ]]; then
+            echo "::error::flutter/pubspec.yaml version must be name+build (got '${version_line}')"
+            exit 1
+          fi
+          shopt -s nullglob
+          ipas=(flutter/build/ios/ipa/*.ipa)
+          if [[ ${#ipas[@]} -ne 1 ]]; then
+            echo "::error::expected one signed IPA, found ${#ipas[@]}"
+            exit 1
+          fi
+          dest="flutter/build/ios/ipa/BRMView-${name}-${build}.ipa"
+          if [[ "${ipas[0]}" != "$dest" ]]; then
+            mv "${ipas[0]}" "$dest"
+          fi
+          echo "SIGNED_IPA=${dest}" >> "$GITHUB_ENV"
+
       - name: Upload signed IPA
         if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1147,14 +1171,6 @@ jobs:
           name: rustdesk-ios
           path: flutter/build/ios/ipa/*.ipa
           if-no-files-found: error
-
-      - name: Publish signed IPA
-        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: flutter/build/ios/ipa/*.ipa
 
       - name: Upload signed IPA to App Store Connect
         if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != '' && env.APP_STORE_CONNECT_API_KEY_ID != '' && env.APP_STORE_CONNECT_ISSUER_ID != '' && env.APP_STORE_CONNECT_API_KEY_BASE64 != ''
@@ -1164,13 +1180,26 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
         run: |
+          set -euo pipefail
+          if [[ ! -f "${SIGNED_IPA}" ]]; then
+            echo "::error::signed IPA is missing (${SIGNED_IPA})"
+            exit 1
+          fi
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           echo "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 -d > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
           chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
-          IPA="$(echo flutter/build/ios/ipa/*.ipa)"
-          xcrun altool --upload-app --type ios --file "$IPA" \
+          xcrun altool --upload-app --type ios --file "$SIGNED_IPA" \
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - name: Publish signed IPA
+        if: ${{ !cancelled() && steps.name-signed-ipa.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/release-upload.sh "$TAG_NAME" "$SIGNED_IPA"
+          gh release delete-asset "$TAG_NAME" "BRM.View.ipa" --repo "$GITHUB_REPOSITORY" --yes || true
 
 
   build-for-macOS:
@@ -2014,12 +2043,9 @@ jobs:
 
       - name: Publish signed apk package
         if: env.ANDROID_SIGNING_KEY != '' && env.UPLOAD_ARTIFACT == 'true'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: |
-            ${{steps.sign-rustdesk.outputs.signedReleaseFile}}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" "${{ steps.sign-rustdesk.outputs.signedReleaseFile }}"
 
       - name: Upload unsigned APK
         if: env.ANDROID_SIGNING_KEY == '' && env.UPLOAD_ARTIFACT == 'true'
@@ -2031,12 +2057,9 @@ jobs:
 
       - name: Publish unsigned apk package
         if: env.ANDROID_SIGNING_KEY == '' && env.UPLOAD_ARTIFACT == 'true'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: |
-            signed-apk/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" "signed-apk/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.apk"
 
   build-rustdesk-android-universal:
     needs: [build-rustdesk-android]
@@ -2213,12 +2236,9 @@ jobs:
 
       - name: Publish signed apk package
         if: env.ANDROID_SIGNING_KEY != '' && env.UPLOAD_ARTIFACT == 'true'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: |
-            ${{steps.sign-rustdesk.outputs.signedReleaseFile}}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" "${{ steps.sign-rustdesk.outputs.signedReleaseFile }}"
 
       - name: Upload unsigned universal APK
         if: env.ANDROID_SIGNING_KEY == '' && env.UPLOAD_ARTIFACT == 'true'
@@ -2230,12 +2250,9 @@ jobs:
 
       - name: Publish unsigned apk package
         if: env.ANDROID_SIGNING_KEY == '' && env.UPLOAD_ARTIFACT == 'true'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: |
-            signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" "signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk"
 
       - name: Build Android App Bundle
         shell: bash
@@ -2280,11 +2297,9 @@ jobs:
 
       - name: Publish signed AAB
         if: env.ANDROID_SIGNING_KEY != '' && env.UPLOAD_ARTIFACT == 'true'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: signed-aab/rustdesk-${{ env.VERSION }}-universal.aab
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" "signed-aab/rustdesk-${{ env.VERSION }}-universal.aab"
 
       - name: Upload unsigned AAB
         if: env.ANDROID_SIGNING_KEY == '' && env.UPLOAD_ARTIFACT == 'true'
@@ -2296,11 +2311,9 @@ jobs:
 
       - name: Publish unsigned AAB
         if: env.ANDROID_SIGNING_KEY == '' && env.UPLOAD_ARTIFACT == 'true'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: signed-aab/rustdesk-${{ env.VERSION }}-universal.aab
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" "signed-aab/rustdesk-${{ env.VERSION }}-universal.aab"
 
   build-rustdesk-linux:
     needs: [generate-bridge]
