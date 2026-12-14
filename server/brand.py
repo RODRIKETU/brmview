@@ -45,12 +45,13 @@ INK_ON_LIGHT = "#023E83"
 # https URL turns that pill into a link. A Play Store URL (play.google.com)
 # swaps the Android note to "Play Store", and an App Store URL
 # (apps.apple.com) swaps the iOS note to "App Store".
-URL_WINDOWS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.exe"
-URL_MACOS_ARM64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-aarch64.dmg"
-URL_MACOS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.dmg"
-URL_LINUX_DEB = "https://github.com/RODRIKETU/brmview/releases/download/desktop/rustdesk-1.5.5-x86_64.deb"
-URL_ANDROID = "https://github.com/RODRIKETU/brmview/releases/download/mobile/rustdesk-1.5.5-universal-signed.apk"
-URL_DESKTOP_ALL = "https://github.com/RODRIKETU/brmview/releases/tag/desktop"
+URL_WINDOWS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/BRMView-1.5.5-75-windows-x86_64.exe"
+URL_WINDOWS_ARM64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/BRMView-1.5.5-75-windows-aarch64.exe"
+URL_MACOS_ARM64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/BRMView-1.5.5-75-macos-aarch64.dmg"
+URL_MACOS_X64 = "https://github.com/RODRIKETU/brmview/releases/download/desktop/BRMView-1.5.5-75-macos-x86_64.dmg"
+URL_LINUX_DEB = "https://github.com/RODRIKETU/brmview/releases/download/desktop/BRMView-1.5.5-75-linux-x86_64.deb"
+URL_ANDROID = "https://github.com/RODRIKETU/brmview/releases/download/mobile/BRMView-1.5.5-75-android-universal.apk"
+URL_DESKTOP_ALL = "/download.html"
 URL_IOS = ""
 
 
@@ -429,28 +430,29 @@ def rename_visible_brand():
             die(f"{path} still contains CortenDesk")
 
 
-def _download_url(env_name, default):
+def _download_url(env_name, default, site_path=False):
     raw = os.environ.get(env_name)
     chosen = default if raw is None or not raw.strip() else raw.strip()
     if not chosen:
         return ""
-    if (
-        len(chosen) > 500
-        or not chosen.startswith("https://")
-        or any(char in chosen for char in " \t\r\n\"'<>@${}`\\{}")
-    ):
-        die(f"{env_name} must be a plain https URL")
-    return chosen
+    if len(chosen) > 500 or any(char in chosen for char in " \t\r\n\"'<>@${}`\\{}"):
+        die(f"{env_name} must be a plain https URL or a site path")
+    if chosen.startswith("https://"):
+        return chosen
+    if site_path and chosen.startswith("/") and ".." not in chosen and "//" not in chosen:
+        return chosen
+    die(f"{env_name} must be a plain https URL or a site path")
 
 
 def _resolved_downloads():
     return {
         "windows": _download_url("BRM_DOWNLOAD_WINDOWS_X64", URL_WINDOWS_X64),
+        "windows_arm": _download_url("BRM_DOWNLOAD_WINDOWS_ARM64", URL_WINDOWS_ARM64),
         "mac_arm": _download_url("BRM_DOWNLOAD_MACOS_ARM64", URL_MACOS_ARM64),
         "mac_x64": _download_url("BRM_DOWNLOAD_MACOS_X64", URL_MACOS_X64),
         "linux": _download_url("BRM_DOWNLOAD_LINUX_DEB", URL_LINUX_DEB),
         "android": _download_url("BRM_DOWNLOAD_ANDROID", URL_ANDROID),
-        "all": _download_url("BRM_DOWNLOAD_DESKTOP_ALL", URL_DESKTOP_ALL),
+        "all": _download_url("BRM_DOWNLOAD_DESKTOP_ALL", URL_DESKTOP_ALL, site_path=True),
         "ios": _download_url("BRM_DOWNLOAD_IOS", URL_IOS),
     }
 
@@ -758,7 +760,7 @@ def _ios_meta(url):
 
 def login_downloads_markup():
     urls = _resolved_downloads()
-    for key in ("windows", "mac_arm", "mac_x64", "linux", "android", "all"):
+    for key in ("windows", "windows_arm", "mac_arm", "mac_x64", "linux", "android", "all"):
         if not urls[key]:
             die(f"download URL {key} is empty")
     if urls["ios"]:
@@ -767,6 +769,7 @@ def login_downloads_markup():
         ios = _download_soon(ICON_IOS, "iOS", "Em breve · TestFlight")
     items = "\n".join((
         _download_link(ICON_WINDOWS, "Windows", "x64 · .exe", urls["windows"]),
+        _download_link(ICON_WINDOWS, "Windows", "ARM64 · .exe", urls["windows_arm"]),
         _download_link(ICON_APPLE, "macOS", "Apple Silicon · .dmg", urls["mac_arm"]),
         _download_link(ICON_APPLE, "macOS", "Intel · .dmg", urls["mac_x64"]),
         _download_link(ICON_LINUX, "Linux", "x64 · .deb", urls["linux"]),
@@ -916,7 +919,7 @@ def inject_login_downloads():
     if text.find("brm-dl") < text.find("@csrf") or text.rfind("@endsection") < text.find("brm-dl"):
         die("login downloads are not under the sign-in card")
     urls = _resolved_downloads()
-    for key in ("windows", "mac_arm", "mac_x64", "linux", "android", "all"):
+    for key in ("windows", "windows_arm", "mac_arm", "mac_x64", "linux", "android", "all"):
         if text.count(f'href="{_href(urls[key])}"') != 1:
             die(f"login view should contain {key} URL once")
     if urls["ios"]:
@@ -1000,6 +1003,7 @@ def _support_downloads_markup(urls):
     android_meta = _android_meta(urls["android"])
     rows = [
         _download_row("Windows", "x64 · .exe", urls["windows"]),
+        _download_row("Windows", "ARM64 · .exe", urls["windows_arm"]),
         _download_row("macOS", "Apple Silicon · .dmg", urls["mac_arm"]),
         _download_row("macOS", "Intel · .dmg", urls["mac_x64"]),
         _download_row("Linux", "x64 · .deb", urls["linux"]),
@@ -1007,6 +1011,7 @@ def _support_downloads_markup(urls):
     ]
     expected = [
         urls["windows"],
+        urls["windows_arm"],
         urls["mac_arm"],
         urls["mac_x64"],
         urls["linux"],
