@@ -834,5 +834,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Iespējot Unicode ievadi"),
         ("unicode-input-tip", "Pārtvert Unicode tekstu, ko nosūta tādi rīki kā KeePassXC Auto-Type. Nepieciešams ievades avots 1."),
         ("Remote terminal access requires an active desktop session", "Lai attālināti piekļūtu terminālim, ir nepieciešama aktīva darbvirsmas sesija"),
+        ("Before you continue", ""),
+        ("BRM View uses the Accessibility service only so a technician you authorized can control this device, with touch and the keyboard, during a session you accepted. The developer does not collect, store, or share any screen, text, or action data. You can end the session and turn the service off at any time.", ""),
+        ("Agree and continue", ""),
+        ("Not now", ""),
     ].iter().cloned().collect();
 }

@@ -440,6 +440,12 @@ class ServerModel with ChangeNotifier {
 
   /// Start the screen sharing service.
   Future<void> startService() async {
+    if (isAndroid) {
+      final ffi = parent.target;
+      if (ffi == null || !await confirmAndroidAccessibilityDisclosure(ffi)) {
+        return;
+      }
+    }
     _isStart = true;
     notifyListeners();
     parent.target?.ffiModel.updateEventListener(parent.target!.sessionId, "");
@@ -687,7 +693,19 @@ class ServerModel with ChangeNotifier {
   void sendLoginResponse(Client client, bool res) async {
     if (res) {
       bind.cmLoginRes(connId: client.id, res: res);
-      if (!client.isFileTransfer && !client.isTerminal) {
+      final shareScreen = !client.isFileTransfer && !client.isTerminal;
+      if (shareScreen && isAndroid) {
+        final ffi = parent.target;
+        if (ffi != null) {
+          // The accept button closes its dialog after this returns. Show the
+          // disclosure on the next turn so that close does not dismiss it.
+          Future.microtask(() async {
+            if (await confirmAndroidAccessibilityDisclosure(ffi)) {
+              ffi.invokeMethod("start_capture");
+            }
+          });
+        }
+      } else if (shareScreen) {
         parent.target?.invokeMethod("start_capture");
       }
       parent.target?.invokeMethod("cancel_notification", client.id);
@@ -904,31 +922,33 @@ String getLoginDialogTag(int id) {
   return kLoginDialogTag + id.toString();
 }
 
-showInputWarnAlert(FFI ffi) {
-  ffi.dialogManager.show((setState, close, context) {
-    submit() {
-      AndroidPermissionManager.startAction(kActionAccessibilitySettings);
-      close();
-    }
+showInputWarnAlert(FFI ffi) async {
+  if (!await confirmAndroidAccessibilityDisclosure(ffi)) {
+    return;
+  }
+  AndroidPermissionManager.startAction(kActionAccessibilitySettings);
+}
 
+/// In-app disclosure required by the Google Play Accessibility policy.
+/// Shown before the system accessibility settings and before screen capture
+/// starts. A decline must not open either.
+Future<bool> confirmAndroidAccessibilityDisclosure(FFI ffi) async {
+  final agreed = await ffi.dialogManager.show<bool>((setState, close, context) {
+    agree() => close(true);
+    decline() => close(false);
     return CustomAlertDialog(
-      title: Text(translate("How to get Android input permission?")),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(translate("android_input_permission_tip1")),
-          const SizedBox(height: 10),
-          Text(translate("android_input_permission_tip2")),
-        ],
-      ),
+      title: Text(translate("Before you continue")),
+      content: Text(translate(
+          "BRM View uses the Accessibility service only so a technician you authorized can control this device, with touch and the keyboard, during a session you accepted. The developer does not collect, store, or share any screen, text, or action data. You can end the session and turn the service off at any time.")),
       actions: [
-        dialogButton("Cancel", onPressed: close, isOutline: true),
-        dialogButton("Open System Setting", onPressed: submit),
+        dialogButton("Not now", onPressed: decline, isOutline: true),
+        dialogButton("Agree and continue", onPressed: agree),
       ],
-      onSubmit: submit,
-      onCancel: close,
+      onSubmit: agree,
+      onCancel: decline,
     );
   });
+  return agreed == true;
 }
 
 Future<void> showClientsMayNotBeChangedAlert(FFI? ffi) async {
