@@ -592,6 +592,14 @@ jobs:
           # Keep the action's default x86 MSBuild for the existing x64 MSI job.
           msbuild-architecture: ${{ matrix.job.arch == 'aarch64' && 'arm64' || 'x86' }}
 
+      - name: Start the Windows Installer service
+        # WiX ICE validation calls msiexec. On the hosted image that service is
+        # stopped, and every ICE then fails with WIX0217.
+        if: env.UPLOAD_ARTIFACT == 'true'
+        run: |
+          Set-Service -Name msiserver -StartupType Manual
+          Start-Service -Name msiserver
+
       - name: Build msi
         # Builds the MSI for the matrix arch. res/msi (WiX v4 + native CustomActions) carries
         # both x64 and ARM64 platform configs; WcaUtil/DUtil ship arm64 libs. msbuild platform
@@ -2908,10 +2916,16 @@ jobs:
             echo "::error::no archlinux package to rename"
             exit 1
           fi
+          stage="${RUNNER_TEMP}/arch-pkg"
+          mkdir -p "$stage"
           for pkg in "${pkgs[@]}"; do
-            # makepkg leaves res/ root-owned, so the renamed file is written here.
-            cp "$pkg" "$(basename "$pkg")"
-            bash .github/scripts/rename-release-asset.sh "$(basename "$pkg")" linux x86_64 pkg.tar.zst --copy
+            # makepkg writes the package as root, including a copy in the workdir.
+            base="$(basename "$pkg")"
+            sudo cp "$pkg" "$stage/$base"
+            sudo chown "$(id -u):$(id -g)" "$stage/$base"
+            renamed="$(bash .github/scripts/rename-release-asset.sh "$stage/$base" linux x86_64 pkg.tar.zst)"
+            sudo cp "$renamed" "./$(basename "$renamed")"
+            sudo chown "$(id -u):$(id -g)" "./$(basename "$renamed")"
           done
 
       - name: Publish archlinux package
