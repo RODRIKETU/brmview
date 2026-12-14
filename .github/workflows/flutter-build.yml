@@ -1246,8 +1246,7 @@ jobs:
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
-    # Intel DMG is already on the desktop release. This publish is Apple Silicon only.
-    if: ${{ inputs.build-macos && matrix.job.target != 'x86_64-apple-darwin' }}
+    if: ${{ inputs.build-macos }}
     strategy:
       fail-fast: false
       matrix:
