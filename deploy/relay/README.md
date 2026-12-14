@@ -92,7 +92,7 @@ O valor fica no banco do Portainer. O script grava em `/root/id_ed25519` com mod
 
 ## O que cada host precisa
 
-Imagem: `ghcr.io/marcpope/cortendesk-server:1.5.1` (o hbbr da console; não é o `rustdesk/rustdesk-server` de upstream). Só o processo `hbbr`, porta 21117/TCP, `restart` equivalente a unless-stopped. O healthcheck lê `/proc/net/tcp` e exige a 21117 em escuta (o `nc` desse Alpine não tem `-z`). Nenhum label Traefik.
+Imagem: `ghcr.io/marcpope/cortendesk-server:1.5.1` (o hbbr da console; não é o `rustdesk/rustdesk-server` de upstream). Só o processo `hbbr`, porta 21117/TCP, `restart` equivalente a unless-stopped. O healthcheck usa `nc -z 127.0.0.1 21117`. O hbbr escuta em dual-stack, então `/proc/net/tcp` (só IPv4) fica vazio mesmo com o processo no ar. Nenhum label Traefik.
 
 | Host | IP | Compose | Modo Portainer |
 | --- | --- | --- | --- |
