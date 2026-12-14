@@ -20,6 +20,10 @@ done
 
 repo="${GITHUB_REPOSITORY:?}"
 if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-  gh release create "$tag" --repo "$repo" --prerelease --title "$tag" --notes "BRM View"
+  # Several jobs can pass the lookup together. The one that loses create
+  # continues once the winner's release is visible.
+  if ! gh release create "$tag" --repo "$repo" --prerelease --title "$tag" --notes "BRM View"; then
+    gh release view "$tag" --repo "$repo" >/dev/null
+  fi
 fi
 gh release upload "$tag" "$@" --repo "$repo" --clobber

@@ -1139,6 +1139,7 @@ jobs:
             "$IOS_PROFILE_UUID"
 
       - name: Name the signed IPA
+        id: name-signed-ipa
         if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
         shell: bash
         run: |
@@ -1192,15 +1193,13 @@ jobs:
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
 
       - name: Publish signed IPA
-        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        if: ${{ !cancelled() && steps.name-signed-ipa.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete-asset "$TAG_NAME" "BRM.View.ipa" --repo "$GITHUB_REPOSITORY" --yes || true
-          fi
           bash .github/scripts/release-upload.sh "$TAG_NAME" "$SIGNED_IPA"
+          gh release delete-asset "$TAG_NAME" "BRM.View.ipa" --repo "$GITHUB_REPOSITORY" --yes || true
 
 
   build-for-macOS:
