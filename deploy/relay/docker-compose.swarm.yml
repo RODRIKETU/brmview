@@ -1,0 +1,55 @@
+# Relay hbbr do BRM View no Swarm de nó único (srv001, relay2, 31.97.31.90).
+# 21117/TCP em mode: host: o cliente fala com o IP do nó, sem a malha de ingress.
+# Rodriketu Overcome
+
+services:
+  hbbr:
+    image: ghcr.io/marcpope/cortendesk-server:1.5.1
+    # O mesmo hbbr da console cortendesk:1.24.0 (SERVER_VERSION=1.5.1).
+    # -k _ lê /root/id_ed25519. Sem o arquivo, o binário geraria outra chave;
+    # o script recusa subir. A variável só entra se o arquivo não estiver montado.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        key=/root/id_ed25519
+        if [ -d "$$key" ]; then
+          echo "hbbr: $$key é um diretório. Crie o arquivo no host antes do deploy." >&2
+          exit 1
+        fi
+        if [ ! -s "$$key" ]; then
+          if [ -z "$${HBBR_PRIVATE_KEY:-}" ]; then
+            echo "hbbr: falta id_ed25519. Monte a cópia de /opt/brmview/data/id_ed25519 do srv002 ou defina HBBR_PRIVATE_KEY." >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$$HBBR_PRIVATE_KEY" > "$$key"
+          chmod 600 "$$key"
+        fi
+        exec hbbr -p 21117 -k _
+    environment:
+      HBBR_PRIVATE_KEY: ${HBBR_PRIVATE_KEY:-}
+    ports:
+      - target: 21117
+        published: 21117
+        protocol: tcp
+        mode: host
+    volumes:
+      - /opt/brmview-relay/id_ed25519:/root/id_ed25519:ro
+    # O Alpine desta imagem não traz nc -z. 0A é LISTEN; 21117 em hex é 527D.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - awk 'BEGIN{p=sprintf("%04X",21117)} $$4=="0A" && $$2 ~ ":" p "$$" {f=1} END{exit !f}' /proc/net/tcp
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == srv001
+      restart_policy:
+        condition: any
