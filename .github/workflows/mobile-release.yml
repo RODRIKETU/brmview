@@ -293,16 +293,29 @@ jobs:
           }
           cache_root="${RUNNER_TEMP}/vcpkg-bincache"
           mkdir -p "${cache_root}/arm64-android" "${cache_root}/arm-neon-android"
-          export VCPKG_BINARY_SOURCES="clear;files,${cache_root}/arm64-android,readwrite"
-          if ! ./flutter/build_android_deps.sh arm64-v8a; then
-            dump_logs
-            exit 1
-          fi
-          export VCPKG_BINARY_SOURCES="clear;files,${cache_root}/arm-neon-android,readwrite"
-          if ! ./flutter/build_android_deps.sh armeabi-v7a; then
-            dump_logs
-            exit 1
-          fi
+          # A second manifest install into the same root removes the other triplet
+          # (arm64 ffmpeg headers disappear before the arm64 Rust build).
+          arm64_root="${VCPKG_ROOT}/installed-arm64-android"
+          arm_root="${VCPKG_ROOT}/installed-arm-neon-android"
+          install_triplet() {
+            local triplet="$1" root="$2" cache_name="$3"
+            mkdir -p "${root}"
+            export VCPKG_BINARY_SOURCES="clear;files,${cache_root}/${cache_name},readwrite"
+            if ! "${VCPKG_ROOT}/vcpkg" install \
+              --triplet "${triplet}" \
+              --x-install-root="${root}"; then
+              dump_logs
+              exit 1
+            fi
+          }
+          install_triplet arm64-android "${arm64_root}" arm64-android
+          install_triplet arm-neon-android "${arm_root}" arm-neon-android
+          # cargo looks up arm-android, not the neon triplet name.
+          ln -sfn arm-neon-android "${arm_root}/arm-android"
+          test -f "${arm64_root}/arm64-android/include/libavutil/attributes.h"
+          test -f "${arm_root}/arm-android/include/libavutil/attributes.h"
+          echo "arm64_root=${arm64_root}" >> "${GITHUB_ENV}"
+          echo "arm_root=${arm_root}" >> "${GITHUB_ENV}"
           for abi in arm64 arm; do
             case "${abi}" in
               arm64) dir="${cache_root}/arm64-android" ;;
@@ -353,8 +366,8 @@ jobs:
         run: |
           set -euo pipefail
           cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
-          ./flutter/ndk_arm64.sh
-          ./flutter/ndk_arm.sh
+          VCPKG_INSTALLED_ROOT="${arm64_root}" ./flutter/ndk_arm64.sh
+          VCPKG_INSTALLED_ROOT="${arm_root}" ./flutter/ndk_arm.sh
           ndk_lib="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           install_lib() {
             local abi="$1" src_target="$2" cxx="$3"
