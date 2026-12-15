@@ -1,0 +1,743 @@
+name: Mobile release
+
+# Tag mobile-v* or Actions → Mobile release → Run workflow.
+# Android is one job: signed release AAB, arm64-v8a and armeabi-v7a only.
+# iOS repeats the TestFlight job in flutter-build.yml.
+# versionCode and the iOS build number come from flutter/pubspec.yaml.
+# Published builds do not restore the vcpkg binary cache (see flutter-build.yml).
+
+on:
+  push:
+    tags:
+      - "mobile-v*"
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Build the signed Android App Bundle
+        type: boolean
+        default: true
+      ios:
+        description: Build the iOS IPA and upload it to TestFlight
+        type: boolean
+        default: true
+      upload:
+        description: Upload the AAB to Play internal and the mobile release, and the IPA to TestFlight
+        type: boolean
+        default: true
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  actions: write
+  contents: write
+
+env:
+  RUST_VERSION: "1.75"
+  CARGO_NDK_VERSION: "3.1.2"
+  CARGO_EXPAND_VERSION: "1.0.95"
+  FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
+  # Default bridge for Flutter 3.24.5. Same pair as the first matrix entry of bridge.yml.
+  BRIDGE_FLUTTER_VERSION: "3.22.3"
+  FLUTTER_VERSION: "3.24.5"
+  ANDROID_FLUTTER_VERSION: "3.24.5"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  NDK_VERSION: "r28c"
+  TAG_NAME: mobile
+  IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+  IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+  APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+  APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+  APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+
+jobs:
+  generate-bridge:
+    if: github.event_name == 'push' || inputs.android || inputs.ios
+    name: generate default flutter bridge
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get install ca-certificates -y
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            curl \
+            gcc \
+            git \
+            g++ \
+            libclang-dev \
+            libgtk-3-dev \
+            llvm-dev \
+            nasm \
+            ninja-build \
+            pkg-config \
+            wget
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: mobile-bridge
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.BRIDGE_FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Install flutter rust bridge deps
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-expand --version "${CARGO_EXPAND_VERSION}" --locked
+          cargo install flutter_rust_bridge_codegen --version "${FLUTTER_RUST_BRIDGE_VERSION}" --features "uuid" --locked
+          # extended_text 14 needs a newer Dart than Flutter 3.22.3.
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          (cd flutter && flutter pub get --enforce-lockfile)
+
+      - name: Run flutter rust bridge
+        run: |
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bridge-artifact
+          path: |
+            ./src/bridge_generated.rs
+            ./src/bridge_generated.io.rs
+            ./flutter/lib/generated_bridge.dart
+            ./flutter/lib/generated_bridge.freezed.dart
+            ./flutter/macos/Runner/bridge_generated.h
+            ./flutter/ios/Runner/bridge_generated.h
+
+  android:
+    needs: generate-bridge
+    if: github.event_name == 'push' || inputs.android
+    name: build signed android app bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+               clang \
+               cmake \
+               curl \
+               gcc-multilib \
+               git \
+               g++ \
+               g++-multilib \
+               libayatana-appindicator3-dev \
+               libasound2-dev \
+               libc6-dev \
+               libclang-dev \
+               libunwind-dev \
+               libgstreamer1.0-dev \
+               libgstreamer-plugins-base1.0-dev \
+               libgtk-3-dev \
+               libpulse-dev \
+               libva-dev \
+               libxcb-randr0-dev \
+               libxcb-shape0-dev \
+               libxcb-xfixes0-dev \
+               libxdo-dev \
+               libxfixes-dev \
+               llvm-dev \
+               nasm \
+               ninja-build \
+               openjdk-17-jdk-headless \
+               pkg-config \
+               tree \
+               unzip \
+               wget \
+               zip
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Check JNI natives are in ffi.FFI
+        shell: bash
+        run: |
+          bad=0
+          grep -rnE --include='*.rs' 'fn Java_' src libs | grep -v 'fn Java_ffi_FFI_' && bad=1
+          grep -rl --include='*.kt' 'external fun' flutter/android \
+            | grep -vx 'flutter/android/app/src/main/kotlin/ffi.kt' && bad=1
+          grep -rn --include='*.rs' 'com/carriez' src libs && bad=1
+          if [ "$bad" = 1 ]; then
+            echo "::error::Declare Android natives in ffi.FFI, export them as Java_ffi_FFI_*, and do not look up app classes by name (see AGENTS.md)"
+            exit 1
+          fi
+
+      - name: Require Android signing secrets
+        shell: bash
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_ALIAS: ${{ secrets.ANDROID_ALIAS }}
+          ANDROID_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${ANDROID_SIGNING_KEY}" ] || missing+=("ANDROID_SIGNING_KEY")
+          [ -n "${ANDROID_ALIAS}" ] || missing+=("ANDROID_ALIAS")
+          [ -n "${ANDROID_KEY_STORE_PASSWORD}" ] || missing+=("ANDROID_KEY_STORE_PASSWORD")
+          [ -n "${ANDROID_KEY_PASSWORD}" ] || missing+=("ANDROID_KEY_PASSWORD")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Signed release AAB requires ${missing[*]}. See docs/MOBILE_RELEASE.md."
+            exit 1
+          fi
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.ANDROID_FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Patch flutter
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          if [[ "3.24.5" == "${{ env.ANDROID_FLUTTER_VERSION }}" ]]; then
+            patch="${GITHUB_WORKSPACE}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+            # The Flutter SDK cache may already contain this patch.
+            if ! git apply --reverse --check "${patch}" >/dev/null 2>&1; then
+              git apply "${patch}"
+            fi
+          fi
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: Export NDK path
+        run: |
+          echo "ANDROID_NDK_HOME=${{ steps.setup-ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${{ steps.setup-ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: Install vcpkg dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          dump_logs() {
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "${_1}:"
+              echo "======"
+              cat "${_1}"
+              echo "======"
+              echo ""
+            done
+          }
+          if ! ./flutter/build_android_deps.sh arm64-v8a; then
+            dump_logs
+            exit 1
+          fi
+          if ! ./flutter/build_android_deps.sh armeabi-v7a; then
+            dump_logs
+            exit 1
+          fi
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,armv7-linux-androideabi
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: mobile-android
+
+      - name: Build rustdesk lib
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
+          ./flutter/ndk_arm64.sh
+          ./flutter/ndk_arm.sh
+          ndk_lib="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          install_lib() {
+            local abi="$1" src_target="$2" cxx="$3"
+            local dest="flutter/android/app/src/main/jniLibs/${abi}"
+            mkdir -p "${dest}"
+            cp "target/${src_target}/release/liblibrustdesk.so" "${dest}/librustdesk.so"
+            cp "${ndk_lib}/${cxx}/libc++_shared.so" "${dest}/"
+          }
+          install_lib arm64-v8a aarch64-linux-android aarch64-linux-android
+          install_lib armeabi-v7a armv7-linux-androideabi arm-linux-androideabi
+
+      # Tag builds are not the default branch, so the action would otherwise
+      # restore the dependency cache and never save it.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Prefer Google Maven and retry Maven Central
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.gradle/init.d"
+          cp .github/gradle/maven-central-mirror.init.gradle "${HOME}/.gradle/init.d/maven-central-mirror.init.gradle"
+          props="${HOME}/.gradle/gradle.properties"
+          touch "${props}"
+          if ! grep -q 'org.gradle.internal.repository.max.tentatives' "${props}"; then
+            printf '%s\n' \
+              'systemProp.org.gradle.internal.repository.max.tentatives=8' \
+              'systemProp.org.gradle.internal.repository.initial.backoff=2000' \
+              'systemProp.org.gradle.internal.http.connectionTimeout=120000' \
+              'systemProp.org.gradle.internal.http.socketTimeout=120000' \
+              >> "${props}"
+          fi
+
+      - name: Build Android App Bundle
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/jvm/java-17-openjdk-amd64/bin:${PATH}"
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          # Same temporary debug config as flutter-build.yml; jarsigner applies the upload key next.
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          cd flutter
+          # Do not pass --build-name or --build-number: both come from pubspec.yaml.
+          flutter build appbundle --release --target-platform android-arm64,android-arm
+          version_line="$(awk '/^version:/ { print $2; exit }' pubspec.yaml)"
+          name="${version_line%%+*}"
+          build="${version_line#*+}"
+          build="${build//$'\r'/}"
+          if [[ -z "${name}" || "${name}" == "${version_line}" || -z "${build}" || "${build}" == "${version_line}" ]]; then
+            echo "::error::flutter/pubspec.yaml version must be name+build (got '${version_line}')"
+            exit 1
+          fi
+          props="android/local.properties"
+          code="$(awk -F= '/^flutter.versionCode=/ { print $2; exit }' "${props}")"
+          ver="$(awk -F= '/^flutter.versionName=/ { print $2; exit }' "${props}")"
+          code="${code//$'\r'/}"
+          ver="${ver//$'\r'/}"
+          if [[ "${code}" != "${build}" || "${ver}" != "${name}" ]]; then
+            echo "::error::Android versionName/versionCode must come from flutter/pubspec.yaml (${name}+${build}), got ${ver}+${code}"
+            exit 1
+          fi
+          echo "Using versionName ${ver} versionCode ${code} from flutter/pubspec.yaml"
+          mkdir -p ../signed-aab
+          mv build/app/outputs/bundle/release/app-release.aab ../signed-aab/app-release.aab
+
+      - name: Sign Android App Bundle
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_ALIAS: ${{ secrets.ANDROID_ALIAS }}
+          ANDROID_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          AAB_NAME: app-release.aab
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/jvm/java-17-openjdk-amd64/bin:${PATH}"
+          # Drop the debug signature Gradle applied so the upload key is the only one.
+          zip -d "signed-aab/${AAB_NAME}" 'META-INF/*' || true
+          echo "${ANDROID_SIGNING_KEY}" | base64 -d > "${RUNNER_TEMP}/upload.jks"
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore "${RUNNER_TEMP}/upload.jks" \
+            -storepass "${ANDROID_KEY_STORE_PASSWORD}" \
+            -keypass "${ANDROID_KEY_PASSWORD}" \
+            "signed-aab/${AAB_NAME}" \
+            "${ANDROID_ALIAS}"
+          rm -f "${RUNNER_TEMP}/upload.jks"
+
+      - name: Check AAB ABIs and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          aab="signed-aab/app-release.aab"
+          abis="$(unzip -Z1 "${aab}" | sed -n 's#.*lib/\([^/]*\)/.*#\1#p' | sort -u)"
+          printf '%s\n' "${abis}"
+          want="$(printf '%s\n' arm64-v8a armeabi-v7a)"
+          if [[ "${abis}" != "${want}" ]]; then
+            echo "::error::AAB must contain only arm64-v8a and armeabi-v7a, got: ${abis}"
+            exit 1
+          fi
+
+      - name: Name the AAB
+        id: name-aab
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$(bash .github/scripts/rename-release-asset.sh signed-aab/app-release.aab android arm aab)"
+          echo "path=${dest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload signed AAB
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: brmview-android-aab
+          path: ${{ steps.name-aab.outputs.path }}
+          if-no-files-found: error
+
+      - name: Attach AAB to the mobile release
+        if: github.event_name == 'push' || inputs.upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh mobile "${{ steps.name-aab.outputs.path }}"
+
+      - name: Check Play service account
+        id: play
+        if: github.event_name == 'push' || inputs.upload
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_SERVICE_ACCOUNT_JSON}" ]; then
+            echo "present=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice title=Play upload skipped::Secret PLAY_SERVICE_ACCOUNT_JSON is missing, so the signed AAB was not sent to the Google Play internal track. Create the service account as described in docs/MOBILE_RELEASE.md and store the JSON key in that repository secret."
+          else
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Upload AAB to Google Play internal track
+        if: steps.play.outputs.present == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.digmidia.brmview
+          releaseFiles: ${{ steps.name-aab.outputs.path }}
+          tracks: internal
+          status: completed
+
+      - name: Note Play upload disabled
+        if: github.event_name == 'workflow_dispatch' && inputs.upload == false
+        run: echo "::notice title=Play upload skipped::The upload input is false, so the AAB was not sent to the Google Play internal track or the GitHub release."
+
+  build-rustdesk-ios:
+    needs: generate-bridge
+    if: github.event_name == 'push' || inputs.ios
+    name: build rustdesk ios ipa
+    runs-on: ${{ matrix.job.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job:
+          - {
+              arch: aarch64,
+              target: aarch64-apple-ios,
+              os: macos-latest,
+              vcpkg-triplet: arm64-ios,
+            }
+    steps:
+      - name: Install dependencies
+        run: |
+          brew install nasm yasm
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Patch flutter
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          if [[ "3.24.5" == "${{ env.FLUTTER_VERSION }}" ]]; then
+            patch="${GITHUB_WORKSPACE}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+            # The Flutter SDK cache may already contain this patch.
+            if ! git apply --reverse --check "${patch}" >/dev/null 2>&1; then
+              git apply "${patch}"
+            fi
+          fi
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: Install vcpkg dependencies
+        run: |
+          if ! "${VCPKG_ROOT}/vcpkg" \
+            install \
+            --triplet "${{ matrix.job.vcpkg-triplet }}" \
+            --x-install-root="${VCPKG_ROOT}/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"
+              echo "======"
+              cat "$_1"
+              echo "======"
+              echo ""
+            done
+            exit 1
+          fi
+          head -n 100 "${VCPKG_ROOT}/buildtrees/ffmpeg/build-${{ matrix.job.vcpkg-triplet }}-rel-out.log" || true
+        shell: bash
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.job.target }}
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: mobile-ios
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Build rustdesk lib
+        run: |
+          rustup target add ${{ matrix.job.target }}
+          cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
+
+      - name: Upload liblibrustdesk.a Artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: liblibrustdesk.a
+          path: target/aarch64-apple-ios/release/liblibrustdesk.a
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build unsigned iOS app
+        shell: bash
+        run: |
+          cd flutter
+          flutter build ios --release --no-codesign
+          APP="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP" ]; then
+            APP="build/ios/Release-iphoneos/Runner.app"
+          fi
+          test -d "$APP"
+          rm -rf build/ios/unsigned-ipa
+          mkdir -p build/ios/unsigned-ipa/Payload
+          cp -R "$APP" build/ios/unsigned-ipa/Payload/
+          (cd build/ios/unsigned-ipa && zip -r ../BRMView-unsigned.ipa Payload)
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rustdesk-ios-unsigned
+          path: flutter/build/ios/BRMView-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish unsigned IPA
+        if: github.event_name == 'push' || inputs.upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-upload.sh "$TAG_NAME" flutter/build/ios/BRMView-unsigned.ipa
+
+      - name: Check iOS signing secrets
+        shell: bash
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$IOS_P12_BASE64" ] && [ -z "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "::error::IOS_P12_BASE64 is set but IOS_PROVISIONING_PROFILE_BASE64 is empty."
+            exit 1
+          fi
+          if [ -z "$IOS_P12_BASE64" ] && [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "::error::IOS_PROVISIONING_PROFILE_BASE64 is set but IOS_P12_BASE64 is empty."
+            exit 1
+          fi
+          if [ -n "$IOS_P12_BASE64" ] && [ -z "$IOS_P12_PASSWORD" ]; then
+            echo "::error::IOS_P12_PASSWORD is required when IOS_P12_BASE64 is set."
+            exit 1
+          fi
+
+      - name: Import iOS distribution certificate
+        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071 # v1
+        with:
+          p12-file-base64: ${{ secrets.IOS_P12_BASE64 }}
+          p12-password: ${{ secrets.IOS_P12_PASSWORD }}
+          keychain: brmview-ios
+          keychain-password: ${{ secrets.IOS_P12_PASSWORD }}
+
+      - name: Install iOS provisioning profile
+        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        shell: bash
+        env:
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "profile.mobileprovision").write_bytes(base64.b64decode(os.environ["IOS_PROVISIONING_PROFILE_BASE64"]))'
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          # `xcodebuild -version` prints a second "Build version" line. awk's
+          # exit closes the pipe while that write is still in flight, and
+          # xcodebuild aborts with NSFileHandleOperationException (exit 134).
+          xcode_version_output="$(xcodebuild -version)"
+          xcode_version="$(awk '/^Xcode / { print $2; exit }' <<< "$xcode_version_output")"
+          method="$(python3 .github/scripts/ios_export_options.py --xcode-version "$xcode_version")"
+          python3 .github/scripts/ios_export_options.py \
+            --profile "$RUNNER_TEMP/profile.plist" \
+            --output flutter/ios/exportOptions.plist \
+            --method "$method" \
+            --write-env "$RUNNER_TEMP/ios-signing.env"
+          # shellcheck disable=SC1091
+          source "$RUNNER_TEMP/ios-signing.env"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/${IOS_PROFILE_UUID}.mobileprovision"
+          {
+            echo "IOS_TEAM_ID=${IOS_TEAM_ID}"
+            echo "IOS_PROFILE_UUID=${IOS_PROFILE_UUID}"
+          } >> "$GITHUB_ENV"
+          security default-keychain -s brmview-ios.keychain
+          security unlock-keychain -p "$IOS_P12_PASSWORD" brmview-ios.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_P12_PASSWORD" brmview-ios.keychain
+          echo "Using profile ${IOS_PROFILE_UUID} for ${IOS_BUNDLE_ID} (team ${IOS_TEAM_ID})"
+
+      - name: Build signed IPA
+        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        shell: bash
+        env:
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          security default-keychain -s brmview-ios.keychain
+          security unlock-keychain -p "$IOS_P12_PASSWORD" brmview-ios.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_P12_PASSWORD" brmview-ios.keychain
+          cd flutter
+          flutter build ios --release --config-only --no-codesign
+          cd ..
+          bash .github/scripts/ios-signed-export.sh \
+            "$GITHUB_WORKSPACE/flutter/ios" \
+            "$GITHUB_WORKSPACE/flutter/build/ios/archive/Runner.xcarchive" \
+            "$GITHUB_WORKSPACE/flutter/build/ios/ipa" \
+            "$GITHUB_WORKSPACE/flutter/ios/exportOptions.plist" \
+            "$IOS_TEAM_ID" \
+            "$IOS_PROFILE_UUID"
+
+      - name: Name the signed IPA
+        id: name-signed-ipa
+        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        shell: bash
+        run: |
+          # Rodriketu Overcome
+          set -euo pipefail
+          version_line="$(awk '/^version:/ { print $2; exit }' flutter/pubspec.yaml)"
+          name="${version_line%%+*}"
+          build="${version_line#*+}"
+          if [[ -z "$name" || "$name" == "$version_line" || -z "$build" ]]; then
+            echo "::error::flutter/pubspec.yaml version must be name+build (got '${version_line}')"
+            exit 1
+          fi
+          shopt -s nullglob
+          ipas=(flutter/build/ios/ipa/*.ipa)
+          if [[ ${#ipas[@]} -ne 1 ]]; then
+            echo "::error::expected one signed IPA, found ${#ipas[@]}"
+            exit 1
+          fi
+          dest="flutter/build/ios/ipa/BRMView-${name}-${build}.ipa"
+          if [[ "${ipas[0]}" != "$dest" ]]; then
+            mv "${ipas[0]}" "$dest"
+          fi
+          echo "SIGNED_IPA=${dest}" >> "$GITHUB_ENV"
+
+      - name: Upload signed IPA
+        if: env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rustdesk-ios
+          path: flutter/build/ios/ipa/*.ipa
+          if-no-files-found: error
+
+      - name: Upload signed IPA to App Store Connect
+        if: (github.event_name == 'push' || inputs.upload) && env.IOS_P12_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != '' && env.APP_STORE_CONNECT_API_KEY_ID != '' && env.APP_STORE_CONNECT_ISSUER_ID != '' && env.APP_STORE_CONNECT_API_KEY_BASE64 != ''
+        shell: bash
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f "${SIGNED_IPA}" ]]; then
+            echo "::error::signed IPA is missing (${SIGNED_IPA})"
+            exit 1
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 -d > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          xcrun altool --upload-app --type ios --file "$SIGNED_IPA" \
+            --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - name: Publish signed IPA
+        if: ${{ (github.event_name == 'push' || inputs.upload) && !cancelled() && steps.name-signed-ipa.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/release-upload.sh "$TAG_NAME" "$SIGNED_IPA"
+          gh release delete-asset "$TAG_NAME" "BRM.View.ipa" --repo "$GITHUB_REPOSITORY" --yes || true
+
+      - name: Note TestFlight upload disabled
+        if: github.event_name == 'workflow_dispatch' && inputs.upload == false
+        run: echo "::notice title=TestFlight upload skipped::The upload input is false, so this IPA was not sent to TestFlight or the GitHub release."
