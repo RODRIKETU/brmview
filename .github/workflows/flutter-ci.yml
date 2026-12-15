@@ -1,5 +1,9 @@
 name: Full Flutter CI
 
+# Push and pull requests run the Dart tests only. The full client matrix
+# stays on workflow_dispatch here. Version tags still build that matrix in
+# Flutter Tag Build. A desktop release is Desktop client build.
+
 on:
   workflow_dispatch:
   pull_request:
@@ -17,10 +21,109 @@ on:
       - "appimage/**"
       - "flatpak/**"
 
+concurrency:
+  group: flutter-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  run-ci:
-    # Repo Actions token defaults to read. Nested jobs that declare
-    # contents: write are rejected at startup unless this caller grants it.
+  fast-check:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Test iOS export options and ad-hoc macOS signing
+        run: |
+          python3 .github/scripts/test_ios_export_options.py
+          python3 .github/scripts/test_sign_macos_adhoc.py
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ca-certificates \
+            clang \
+            cmake \
+            curl \
+            gcc \
+            git \
+            g++ \
+            libclang-dev \
+            libgtk-3-dev \
+            llvm-dev \
+            nasm \
+            ninja-build \
+            pkg-config \
+            wget
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: "1.75"
+          targets: x86_64-unknown-linux-gnu
+
+      # PRs restore main's entry. Each PR saving its own target evicts the other caches.
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: flutter-ci-fast
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install Flutter 3.22.3
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: "3.22.3"
+          cache: true
+          pub-cache: true
+
+      - name: Generate the default bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features "uuid" --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          (cd flutter && flutter pub get --enforce-lockfile)
+          ~/.cargo/bin/flutter_rust_bridge_codegen \
+            --rust-input ./src/flutter_ffi.rs \
+            --dart-output ./flutter/lib/generated_bridge.dart \
+            --c-output ./flutter/macos/Runner/bridge_generated.h
+          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+          git checkout -- flutter/pubspec.yaml flutter/pubspec.lock
+
+      - name: Install Flutter 3.24.5
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: "3.24.5"
+          cache: true
+          pub-cache: true
+
+      - name: Patch Flutter
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          patch="${GITHUB_WORKSPACE}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          # The Flutter SDK cache may already contain this patch.
+          if ! git apply --reverse --check "${patch}" >/dev/null 2>&1; then
+            git apply "${patch}"
+          fi
+
+      - name: Run the Dart tests
+        working-directory: flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub --timeout 60s
+
+  full-build:
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       actions: write
       contents: write
