@@ -366,8 +366,17 @@ jobs:
         run: |
           set -euo pipefail
           cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
-          VCPKG_INSTALLED_ROOT="${arm64_root}" ./flutter/ndk_arm64.sh
-          VCPKG_INSTALLED_ROOT="${arm_root}" ./flutter/ndk_arm.sh
+          # hwcodec always reads $VCPKG_ROOT/installed/<triplet>, not VCPKG_INSTALLED_ROOT.
+          use_installed() {
+            local root="$1"
+            rm -rf "${VCPKG_ROOT}/installed"
+            ln -sfn "${root}" "${VCPKG_ROOT}/installed"
+            export VCPKG_INSTALLED_ROOT="${root}"
+          }
+          use_installed "${arm64_root}"
+          ./flutter/ndk_arm64.sh
+          use_installed "${arm_root}"
+          ./flutter/ndk_arm.sh
           ndk_lib="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           install_lib() {
             local abi="$1" src_target="$2" cxx="$3"
