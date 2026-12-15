@@ -1,55 +1,52 @@
-name: 🐞 Bug report
-description: Thanks for taking the time to fill out this bug report! Please fill the form in **English**
+name: Relato de bug
+description: Algo no BRM View não se comporta como deveria.
 labels: ["bug"]
 body:
   - type: textarea
     id: desc
     attributes:
-      label: Bug Description
-      description: A clear and concise description of what the bug is (if it's a keyboard issue, provide the keyboard mode you're using. e.g. legacy, map, translate)
+      label: Descrição
+      description: O que aconteceu.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
-      label: How to Reproduce
-      description: What steps can we take to reproduce this behavior?
+      label: Como reproduzir
+      description: Passos para ver o mesmo comportamento.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected Behavior
-      description: A clear and concise description of what you expected to happen
+      label: Comportamento esperado
     validations:
       required: true
   - type: input
     id: os
     attributes:
-      label: Operating system(s) on local (controlling) side and remote (controlled) side
-      description: What operating system(s) do you see this bug on? local (controlling) side -> remote (controlled) side.
-      placeholder: |
-        Windows 10 -> osx
+      label: Sistemas
+      description: Lado que controla e lado controlado.
+      placeholder: Windows 11 -> Linux
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: RustDesk Version(s) on local (controlling) side and remote (controlled) side
-      description: What RustDesk version(s) do you see this bug on? local (controlling) side -> remote (controlled) side.
-      placeholder: |
-        1.1.9 -> 1.1.8
+      label: Versão
+      description: A linha version de flutter/pubspec.yaml, ou a release desktop / mobile. Lado que controla e lado controlado.
+      placeholder: 1.5.5+76 -> 1.5.5+76
     validations:
       required: true
   - type: textarea
     id: screenshots
     attributes:
-      label: Screenshots
-      description: Please add screenshots to help explain your problem, if applicable, please upload video.
+      label: Capturas
+      description: Captura de tela ou vídeo, quando ajudar a ver o problema.
     validations:
-      required: true
+      required: false
   - type: textarea
     id: context
     attributes:
-      label: Additional Context
-      description: Add any additonal context about the problem here
+      label: Contexto
+      description: Log, rede (direto ou relay) ou qualquer outro fato útil.
