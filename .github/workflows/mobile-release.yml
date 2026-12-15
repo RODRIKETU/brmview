@@ -4,7 +4,9 @@ name: Mobile release
 # Android is one job: signed release AAB, arm64-v8a and armeabi-v7a only.
 # iOS repeats the TestFlight job in flutter-build.yml.
 # versionCode and the iOS build number come from flutter/pubspec.yaml.
-# Published builds do not restore the vcpkg binary cache (see flutter-build.yml).
+# vcpkg binaries are cached per triplet. The key is the runner, the triplet, and a hash of
+# vcpkg.json (the baseline is in that file) plus res/vcpkg and res/vcpkg-triplets.
+# flutter-build.yml still skips this cache on published desktop builds.
 
 on:
   push:
@@ -261,7 +263,22 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: true
 
+      - name: Restore vcpkg binary cache (arm64-android)
+        id: vcpkg-cache-arm64
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/arm64-android
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-arm64-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+
+      - name: Restore vcpkg binary cache (arm-neon-android)
+        id: vcpkg-cache-arm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/arm-neon-android
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-arm-neon-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+
       - name: Install vcpkg dependencies
+        id: vcpkg-install
         shell: bash
         run: |
           set -euo pipefail
@@ -274,14 +291,45 @@ jobs:
               echo ""
             done
           }
+          cache_root="${RUNNER_TEMP}/vcpkg-bincache"
+          mkdir -p "${cache_root}/arm64-android" "${cache_root}/arm-neon-android"
+          export VCPKG_BINARY_SOURCES="clear;files,${cache_root}/arm64-android,readwrite"
           if ! ./flutter/build_android_deps.sh arm64-v8a; then
             dump_logs
             exit 1
           fi
+          export VCPKG_BINARY_SOURCES="clear;files,${cache_root}/arm-neon-android,readwrite"
           if ! ./flutter/build_android_deps.sh armeabi-v7a; then
             dump_logs
             exit 1
           fi
+          for abi in arm64 arm; do
+            case "${abi}" in
+              arm64) dir="${cache_root}/arm64-android" ;;
+              arm) dir="${cache_root}/arm-neon-android" ;;
+            esac
+            if [ -n "$(find "${dir}" -name '*.zip' -print -quit)" ]; then
+              echo "${abi}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::No vcpkg package zips in ${dir}; that binary cache was not saved."
+            fi
+          done
+
+      - name: Save vcpkg binary cache (arm64-android)
+        if: success() && steps.vcpkg-cache-arm64.outputs.cache-hit != 'true' && steps.vcpkg-install.outputs.arm64 == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/arm64-android
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-arm64-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+
+      - name: Save vcpkg binary cache (arm-neon-android)
+        if: success() && steps.vcpkg-cache-arm.outputs.cache-hit != 'true' && steps.vcpkg-install.outputs.arm == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/arm-neon-android
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-arm-neon-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -511,8 +559,19 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: true
 
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/${{ matrix.job.vcpkg-triplet }}
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-${{ matrix.job.vcpkg-triplet }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+
       - name: Install vcpkg dependencies
+        id: vcpkg-install
         run: |
+          cache_dir="${RUNNER_TEMP}/vcpkg-bincache/${{ matrix.job.vcpkg-triplet }}"
+          mkdir -p "${cache_dir}"
+          export VCPKG_BINARY_SOURCES="clear;files,${cache_dir},readwrite"
           if ! "${VCPKG_ROOT}/vcpkg" \
             install \
             --triplet "${{ matrix.job.vcpkg-triplet }}" \
@@ -527,7 +586,20 @@ jobs:
             exit 1
           fi
           head -n 100 "${VCPKG_ROOT}/buildtrees/ffmpeg/build-${{ matrix.job.vcpkg-triplet }}-rel-out.log" || true
+          if [ -n "$(find "${cache_dir}" -name '*.zip' -print -quit)" ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No vcpkg package zips in ${cache_dir}; the binary cache was not saved."
+          fi
         shell: bash
+
+      - name: Save vcpkg binary cache
+        if: success() && steps.vcpkg-cache.outputs.cache-hit != 'true' && steps.vcpkg-install.outputs.any == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/${{ matrix.job.vcpkg-triplet }}
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-${{ matrix.job.vcpkg-triplet }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
