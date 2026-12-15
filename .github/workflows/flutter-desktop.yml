@@ -3,6 +3,8 @@ name: Desktop client build
 # Actions → Desktop client build → Run workflow.
 # Selects Flutter clients and uploads the packages from that run.
 # Sciter, riscv64, AppImage, Flatpak, and web are not built from here.
+# Push and pull requests do not run this workflow. It is the dispatch path
+# for a desktop release.
 
 on:
   workflow_dispatch:
@@ -31,6 +33,10 @@ on:
         description: GitHub Release tag for the uploaded packages
         type: string
         default: desktop
+
+concurrency:
+  group: desktop-client-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
