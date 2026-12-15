@@ -1,0 +1,33 @@
+name: Pedido de melhoria
+description: Uma mudança no BRM View.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema
+      description: A situação que a mudança resolve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+      description: O comportamento que você quer ver.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Onde
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android
+        - iOS
+        - Console (view.brmbrasil.com)
+        - Servidor ou relay
+    validations:
+      required: true
