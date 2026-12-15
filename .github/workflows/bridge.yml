@@ -103,12 +103,18 @@ jobs:
           cargo install cargo-expand --version ${{ env.CARGO_EXPAND_VERSION }} --locked
           cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
           if [[ "${{ matrix.job.flutter-version }}" == "3.22.3" ]]; then
-            # Default Flutter 3.22.3: extended_text 14 needs a newer Dart, so downgrade for resolution.
-            sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
-            # The entries Flutter 3.22.3 with that downgrade resolves differently (mostly packages its
-            # SDK pins), as a diff against flutter/pubspec.lock so every other package keeps following
-            # it. To regenerate, with Flutter 3.22.3 on PATH: run the sed above and `flutter pub get`
-            # in flutter/, then save `git diff flutter/pubspec.lock` to it.
+            # Default Flutter 3.22.3 is Dart 3.4.4. extended_text 14, sqflite 2.4.1,
+            # file_picker 10.3.10 and wakelock_plus 1.3.2 need Dart 3.5, so downgrade
+            # them for this job only. The lock diff is what that Flutter then resolves
+            # (mostly packages its SDK pins). To regenerate, with Flutter 3.22.3 on PATH:
+            # run the sed below and `flutter pub get` in flutter/, then save
+            # `git diff flutter/pubspec.lock` to the patch.
+            sed -i \
+              -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' \
+              -e 's/sqflite: 2.4.1/sqflite: 2.3.3+1/g' \
+              -e 's/file_picker: 10.3.10/file_picker: 8.3.2/g' \
+              -e 's/wakelock_plus: 1.3.2/wakelock_plus: 1.3.0/g' \
+              flutter/pubspec.yaml
             git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
           else
             # Flutter 3.44 bridge (Windows/macOS arm64, Linux riscv64): match those builds' source/pubspec state so
