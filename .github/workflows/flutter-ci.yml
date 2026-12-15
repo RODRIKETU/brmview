@@ -68,6 +68,7 @@ jobs:
         with:
           toolchain: "1.75"
           targets: x86_64-unknown-linux-gnu
+          components: rustfmt
 
       # PRs restore main's entry. Each PR saving its own target evicts the other caches.
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
