@@ -549,7 +549,7 @@ jobs:
           - {
               arch: aarch64,
               target: aarch64-apple-ios,
-              os: macos-15,
+              os: macos-15-intel,
               vcpkg-triplet: arm64-ios,
             }
     steps:
