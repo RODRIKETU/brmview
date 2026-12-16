@@ -43,6 +43,13 @@
 -keep class com.digmidia.brmview.BootReceiver { *; }
 -keep class com.digmidia.brmview.MainApplication { *; }
 
+# Flutter 3.24's embedding references Play Feature Delivery
+# (FlutterPlayStoreSplitApplication -> SplitCompatApplication) even though
+# this app does not use deferred components, so the Play Core classes are
+# not on the classpath. R8 fails the release build on that missing class.
+# The app never instantiates the split application.
+-dontwarn com.google.android.play.core.**
+
 # Flutter embedding and plugins. The engine is called from Dart and from
 # GeneratedPluginRegistrant by name. Flutter's own proguard file is also
 # merged by the Flutter Gradle plugin; these rules stay if that merge changes.
