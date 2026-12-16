@@ -366,6 +366,10 @@ jobs:
         run: |
           set -euo pipefail
           cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
+          # Keep debug info in the .so until it is copied into the Play symbol
+          # zip. Cargo's release profile strips it, and AGP then writes no
+          # native-debug-symbols.zip for a prebuilt jniLib. The packaged
+          # copies are stripped below, so the AAB stays stripped.
           # hwcodec always reads $VCPKG_ROOT/installed/<triplet>, not VCPKG_INSTALLED_ROOT.
           use_installed() {
             local root="$1"
@@ -373,6 +377,7 @@ jobs:
             ln -sfn "${root}" "${VCPKG_ROOT}/installed"
             export VCPKG_INSTALLED_ROOT="${root}"
           }
+          export CARGO_PROFILE_RELEASE_STRIP=false
           use_installed "${arm64_root}"
           ./flutter/ndk_arm64.sh
           use_installed "${arm_root}"
@@ -387,6 +392,16 @@ jobs:
           }
           install_lib arm64-v8a aarch64-linux-android aarch64-linux-android
           install_lib armeabi-v7a armv7-linux-androideabi arm-linux-androideabi
+          symroot="${RUNNER_TEMP}/native-debug-symbols"
+          rm -rf "${symroot}"
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p "${symroot}/lib/${abi}"
+            cp "flutter/android/app/src/main/jniLibs/${abi}/." "${symroot}/lib/${abi}/"
+          done
+          mkdir -p native-debug-symbols/release
+          (cd "${symroot}" && zip -r "${GITHUB_WORKSPACE}/native-debug-symbols/release/native-debug-symbols.zip" .)
+          llvm_strip="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          find flutter/android/app/src/main/jniLibs -name '*.so' -exec "${llvm_strip}" --strip-unneeded {} +
 
       # Tag builds are not the default branch, so the action would otherwise
       # restore the dependency cache and never save it.
@@ -498,14 +513,25 @@ jobs:
           if-no-files-found: error
 
       # R8 mapping and native symbols for Play Console. Not attached to the
-      # GitHub release and not uploaded to Play.
+      # GitHub release and not uploaded to Play. AGP does not emit
+      # native-debug-symbols.zip for these prebuilt jniLibs; the Rust step
+      # writes native-debug-symbols/release/native-debug-symbols.zip.
+      - name: Check Play deobfuscation files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapping="flutter/build/app/outputs/mapping/release/mapping.txt"
+          symbols="native-debug-symbols/release/native-debug-symbols.zip"
+          test -s "${mapping}" || { echo "::error::missing ${mapping}"; exit 1; }
+          test -s "${symbols}" || { echo "::error::missing ${symbols}"; exit 1; }
+
       - name: Upload R8 mapping and native debug symbols
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: brmview-android-play-symbols
           path: |
             flutter/build/app/outputs/mapping/release/mapping.txt
-            flutter/build/app/outputs/native-debug-symbols/release/native-debug-symbols.zip
+            native-debug-symbols/release/native-debug-symbols.zip
           if-no-files-found: error
 
       - name: Attach AAB to the mobile release
