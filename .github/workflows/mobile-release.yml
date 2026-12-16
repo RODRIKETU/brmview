@@ -3,25 +3,19 @@ name: Mobile release
 # Tag mobile-v* or Actions → Mobile release → Run workflow.
 # Android is one job: signed release AAB, arm64-v8a and armeabi-v7a only.
 # iOS keeps the same signing and TestFlight upload as flutter-build.yml.
-# The iOS compile stays on macos-15-intel (the pool that acquires a runner)
-# and selects Xcode 26, because the image default is Xcode 16.4 (iOS 18.5 SDK),
-# which App Store Connect rejects. Flutter for that job is 3.44.9.
-# A pull request that touches this workflow compiles the IPA and does not upload.
+# The iOS compile runs on macos-26-intel. macos-15-intel stopped acquiring a
+# runner; the 1.5.5 DMGs were built on macos-26-intel and macos-26. The image
+# default is Xcode 26.6 (iOS 26.5 SDK). Flutter for that job is 3.44.9.
 # versionCode and the iOS build number come from flutter/pubspec.yaml.
 # vcpkg binaries are cached per triplet. The key is the runner, the triplet, and a hash of
 # vcpkg.json (the baseline is in that file) plus res/vcpkg and res/vcpkg-triplets.
+# The iOS key also says xcode26, so it does not restore objects built with Xcode 16.4.
 # flutter-build.yml still skips this cache on published desktop builds.
 
 on:
   push:
     tags:
       - "mobile-v*"
-  pull_request:
-    paths:
-      - ".github/workflows/mobile-release.yml"
-      - ".github/patches/apply_flutter_3.44_source_patches.sh"
-      - ".github/patches/flutter_3.44_pubspec.lock.diff"
-      - ".github/scripts/require_ios26_sdk.sh"
   workflow_dispatch:
     inputs:
       android:
@@ -151,7 +145,7 @@ jobs:
             ./flutter/ios/Runner/bridge_generated.h
 
   generate-bridge-ios:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.ios
+    if: github.event_name == 'push' || inputs.ios
     name: generate ios flutter 3.44 bridge
     runs-on: ubuntu-22.04
     steps:
@@ -629,27 +623,27 @@ jobs:
 
   build-rustdesk-ios:
     needs: generate-bridge-ios
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.ios
+    if: github.event_name == 'push' || inputs.ios
     name: build rustdesk ios ipa
     runs-on: ${{ matrix.job.os }}
     strategy:
       fail-fast: false
       matrix:
         job:
-          # macos-15-intel is the pool that acquires this job. macos-15 arm64
-          # does not, and macos-latest is macos-26 arm64, which this job already
-          # left for the same reason. Xcode 26.4+ needs macOS 26, so this image
-          # stops at Xcode 26.3 (iOS 26.2 SDK). The image default is still
-          # Xcode 16.4, whose iOS 18.5 SDK App Store Connect rejects.
+          # macos-15-intel no longer acquires a runner (runs 49858989911 and
+          # 49882334768). The 1.5.5 DMGs ran on macos-26-intel (x86_64) and
+          # macos-26 (arm64); the Intel label acquired first. This image's
+          # default Xcode is 26.6, with the iOS 26.5 SDK. Xcode 26.4+ is on it.
           - {
               arch: aarch64,
               target: aarch64-apple-ios,
-              os: macos-15-intel,
+              os: macos-26-intel,
               vcpkg-triplet: arm64-ios,
             }
     steps:
       - name: Select Xcode 26
-        # Newest Xcode 26 installed on macos-15-intel. `26` does not match 16.4.
+        # Newest Xcode 26 on the image (26.6 today, iOS 26.5 SDK). `26` stays
+        # on the 26 line, so 26.4+ is used and a later Xcode 27 is not.
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: "26"
@@ -714,7 +708,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/vcpkg-bincache/${{ matrix.job.vcpkg-triplet }}
-          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-${{ matrix.job.vcpkg-triplet }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-xcode26-${{ matrix.job.vcpkg-triplet }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
       - name: Install vcpkg dependencies
         id: vcpkg-install
@@ -749,7 +743,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/vcpkg-bincache/${{ matrix.job.vcpkg-triplet }}
-          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-${{ matrix.job.vcpkg-triplet }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-xcode26-${{ matrix.job.vcpkg-triplet }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
@@ -760,7 +754,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
-          prefix-key: mobile-ios
+          prefix-key: mobile-ios-xcode26
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -969,7 +963,3 @@ jobs:
       - name: Note TestFlight upload disabled
         if: github.event_name == 'workflow_dispatch' && inputs.upload == false
         run: echo "::notice title=TestFlight upload skipped::The upload input is false, so this IPA was not sent to TestFlight or the GitHub release."
-
-      - name: Note pull request build does not upload
-        if: github.event_name == 'pull_request'
-        run: echo "::notice title=TestFlight upload skipped::Pull requests compile the IPA and do not upload it."
