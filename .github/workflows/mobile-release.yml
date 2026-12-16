@@ -691,6 +691,8 @@ jobs:
           flutter config --no-enable-swift-package-manager
           # Flutter 3.44's UIScene migration paints a black screen on iOS 26.
           # The Runner no longer ships a scene delegate; do not add one back.
+          # Plugins register in didInitializeImplicitFlutterEngine: the
+          # storyboard engine starts before didFinishLaunching.
           flutter config --no-enable-uiscene-migration
 
       - name: Patch RustDesk sources for Flutter 3.44

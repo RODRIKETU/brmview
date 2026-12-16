@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:bot_toast/bot_toast.dart';
@@ -25,6 +26,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'common.dart';
 import 'consts.dart';
+import 'mobile/boot.dart';
 import 'mobile/pages/home_page.dart';
 import 'mobile/pages/server_page.dart';
 import 'mobile/widgets/deploy_dialog.dart';
@@ -35,10 +37,40 @@ int? kWindowId;
 WindowType? kWindowType;
 late List<String> kBootArgs;
 
-Future<void> main(List<String> args) async {
-  earlyAssert();
-  WidgetsFlutterBinding.ensureInitialized();
+bool _mobileShellReady = false;
 
+void _reportBootFailure(Object error, StackTrace stack) {
+  debugPrint('boot failed: $error\n$stack');
+  developer.log(
+    '$error',
+    name: 'brmview.boot',
+    stackTrace: stack,
+    level: 1000,
+  );
+  if (!isMobile || _mobileShellReady) {
+    Error.throwWithStackTrace(error, stack);
+  }
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(BootScreen(message: '$error', failed: true));
+}
+
+void main(List<String> args) {
+  // iOS on Flutter 3.44 starts Dart from the storyboard before plugins are
+  // registered. Guard only that path; desktop and Android keep their startup.
+  if (!isIOS) {
+    earlyAssert();
+    WidgetsFlutterBinding.ensureInitialized();
+    unawaited(_start(args));
+    return;
+  }
+  runZonedGuarded(() {
+    earlyAssert();
+    WidgetsFlutterBinding.ensureInitialized();
+    unawaited(_start(args));
+  }, _reportBootFailure);
+}
+
+Future<void> _start(List<String> args) async {
   debugPrint("launch args: $args");
   kBootArgs = List.from(args);
 
@@ -173,19 +205,67 @@ void runMainApp(bool startService) async {
   });
 }
 
-void runMobileApp() async {
+void runMobileApp() {
+  if (!isIOS) {
+    unawaited(_runAndroidApp());
+    return;
+  }
+  // Paint before any native call. On Flutter 3.44 a channel invoked before
+  // its plugin is registered never completes, and the launch storyboard
+  // (black in dark mode) stays up with no crash.
+  developer.log('boot screen', name: 'brmview.boot');
+  runApp(const BootScreen(message: 'Iniciando'));
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_finishMobileBoot());
+  });
+}
+
+Future<void> _runAndroidApp() async {
   await initEnv(kAppTypeMain);
   checkUpdate();
-  if (isAndroid) androidChannelInit();
-  if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
+  androidChannelInit();
+  platformFFI.syncAndroidServiceAppDirConfigPath();
   draggablePositions.load();
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
-  if (isAndroid || isIOS) {
-    await setEdgeToEdgeSystemUi();
-  }
+  await setEdgeToEdgeSystemUi();
   runApp(App());
   await initUniLinks();
+}
+
+Future<void> _finishMobileBoot() async {
+  try {
+    await bootStep('initEnv', initEnv(kAppTypeMain));
+    checkUpdate();
+    draggablePositions.load();
+    await bootStep(
+      'cache',
+      Future.wait([
+        gFFI.abModel.loadCache(),
+        gFFI.groupModel.loadCache(),
+      ]),
+    );
+    gFFI.userModel.refreshCurrentUser();
+    try {
+      await bootStep(
+        'system ui',
+        setEdgeToEdgeSystemUi(),
+        timeout: const Duration(seconds: 3),
+      );
+    } catch (e, st) {
+      debugPrint('system ui: $e\n$st');
+      developer.log('$e', name: 'brmview.boot', stackTrace: st, level: 900);
+    }
+    _mobileShellReady = true;
+    runApp(App());
+    try {
+      await initUniLinks();
+    } catch (e, st) {
+      debugPrint('uni links: $e\n$st');
+    }
+  } catch (e, st) {
+    _reportBootFailure(e, st);
+  }
 }
 
 void runMultiWindow(
