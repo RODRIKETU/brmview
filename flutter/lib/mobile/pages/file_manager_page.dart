@@ -537,15 +537,18 @@ class _FileManagerPageState extends State<FileManagerPage> {
                 }),
           ],
         ),
-        body: showLocal
-            ? FileManagerView(
-                controller: model.localController,
-                selectMode: selectMode,
-              )
-            : FileManagerView(
-                controller: model.remoteController,
-                selectMode: selectMode,
-              ),
+        body: edgeSafe(
+          showLocal
+              ? FileManagerView(
+                  controller: model.localController,
+                  selectMode: selectMode,
+                )
+              : FileManagerView(
+                  controller: model.remoteController,
+                  selectMode: selectMode,
+                ),
+          top: false,
+        ),
         bottomSheet: bottomSheet(),
       ));
 

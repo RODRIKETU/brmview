@@ -181,6 +181,9 @@ void runMobileApp() async {
   draggablePositions.load();
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
+  if (isAndroid || isIOS) {
+    await setEdgeToEdgeSystemUi();
+  }
   runApp(App());
   await initUniLinks();
 }

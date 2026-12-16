@@ -584,7 +584,10 @@ class _TerminalPageState extends State<TerminalPage>
       child: Container(
         key: _keyboardKey,
         color: Theme.of(context).scaffoldBackgroundColor,
-        padding: EdgeInsets.zero,
+        padding: EdgeInsets.only(
+            bottom: useEdgeToEdgeInsets
+                ? MediaQuery.paddingOf(context).bottom
+                : 0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,

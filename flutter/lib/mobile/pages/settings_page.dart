@@ -1274,7 +1274,8 @@ class __DisplayPageState extends State<_DisplayPage> {
         title: Text(translate('Display Settings')),
         centerTitle: true,
       ),
-      body: SettingsList(sections: [
+      body: edgeSafe(
+        SettingsList(sections: [
         SettingsSection(
           tiles: [
             _getPopupDialogRadioEntry(
@@ -1338,6 +1339,8 @@ class __DisplayPageState extends State<_DisplayPage> {
               otherDefaultSettings().map((e) => otherRow(e.$1, e.$2)).toList(),
         ),
       ]),
+        top: false,
+      ),
     );
   }
 
@@ -1388,7 +1391,8 @@ class __ManageTrustedDevicesState extends State<_ManageTrustedDevices> {
                     }))
         ],
       ),
-      body: FutureBuilder(
+      body: edgeSafe(
+        FutureBuilder(
           future: TrustedDevice.get(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -1401,6 +1405,8 @@ class __ManageTrustedDevicesState extends State<_ManageTrustedDevices> {
             trustedDevices = devices.obs;
             return trustedDevicesTable(trustedDevices, selectedDevices);
           }),
+        top: false,
+      ),
     );
   }
 }
