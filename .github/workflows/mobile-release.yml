@@ -497,6 +497,17 @@ jobs:
           path: ${{ steps.name-aab.outputs.path }}
           if-no-files-found: error
 
+      # R8 mapping and native symbols for Play Console. Not attached to the
+      # GitHub release and not uploaded to Play.
+      - name: Upload R8 mapping and native debug symbols
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: brmview-android-play-symbols
+          path: |
+            flutter/build/app/outputs/mapping/release/mapping.txt
+            flutter/build/app/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: error
+
       - name: Attach AAB to the mobile release
         if: github.event_name == 'push' || inputs.upload
         env:

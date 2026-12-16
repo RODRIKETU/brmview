@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
 import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
@@ -247,6 +248,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // targetSdk 35+ already draws edge-to-edge on Android 15. Do the same
+        // on older releases. WindowCompat is used instead of EdgeToEdge.enable():
+        // that helper still calls the bar-color APIs Play Console flags.
+        applyEdgeToEdge()
         if (_rdClipboardManager == null) {
             _rdClipboardManager = RdClipboardManager(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             FFI.setClipboardManager(_rdClipboardManager!!)
@@ -1033,5 +1038,22 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         stopService(Intent(this, FloatingWindowService::class.java))
+    }
+
+    private fun applyEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // ALWAYS is the non-deprecated cutout mode (API 30+). SHORT_EDGES and
+        // DEFAULT are the parameters Play Console reports. Below API 30 the
+        // default mode keeps content out of the cutout.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val attrs = window.attributes
+            if (attrs.layoutInDisplayCutoutMode !=
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            ) {
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                window.attributes = attrs
+            }
+        }
     }
 }

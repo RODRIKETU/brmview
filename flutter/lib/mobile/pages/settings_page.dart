@@ -1388,19 +1388,28 @@ class __ManageTrustedDevicesState extends State<_ManageTrustedDevices> {
                     }))
         ],
       ),
-      body: FutureBuilder(
-          future: TrustedDevice.get(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(child: Text('Error: ${snapshot.error}'));
-            }
-            final devices = snapshot.data as List<TrustedDevice>;
-            trustedDevices = devices.obs;
-            return trustedDevicesTable(trustedDevices, selectedDevices);
-          }),
+      // DataTable does not consume MediaQuery padding, so on Android the
+      // last row would sit under the navigation bar. iOS is unchanged.
+      body: isAndroid
+          ? SafeArea(top: false, child: _trustedDevicesBody())
+          : _trustedDevicesBody(),
+    );
+  }
+
+  Widget _trustedDevicesBody() {
+    return FutureBuilder(
+      future: TrustedDevice.get(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+        final devices = snapshot.data as List<TrustedDevice>;
+        trustedDevices = devices.obs;
+        return trustedDevicesTable(trustedDevices, selectedDevices);
+      },
     );
   }
 }
