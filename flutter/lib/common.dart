@@ -716,11 +716,39 @@ String formatDurationToTime(Duration duration) {
   return "${totalTime.toString().padLeft(2, "0")}:${mins.toString().padLeft(2, "0")}:${secs.toString().padLeft(2, "0")}";
 }
 
+/// Draw behind the status bar and the home indicator, with both still visible.
+/// Same mode Android 10+ uses for edge-to-edge (`SystemUiMode.edgeToEdge`).
+/// Below Android 10 that mode is a no-op, so the bars are restored explicitly.
+Future<void> setEdgeToEdgeSystemUi() {
+  if (isAndroid && androidVersion != 0 && androidVersion < 29) {
+    return SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+        overlays: SystemUiOverlay.values);
+  }
+  return SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+}
+
+/// True when the Flutter view is laid out behind the system bars.
+/// Android 10+ after [setEdgeToEdgeSystemUi], and iOS (the bars overlay the view).
+bool get useEdgeToEdgeInsets => !isAndroid || androidVersion >= 29;
+
+/// Pads content off the notch, the home indicator, and the Android 10+ bars.
+/// Leaves older Android on its previous layout.
+Widget edgeSafe(Widget child, {bool top = true, bool bottom = true}) {
+  if (!useEdgeToEdgeInsets) return child;
+  return SafeArea(top: top, bottom: bottom, child: child);
+}
+
+/// Hide the status bar and the home indicator on the remote canvas.
+/// `immersiveSticky` keeps edge swipes in the app. `SystemUiMode.manual`
+/// with an empty overlay list is lean-back: a tap is consumed to show the bars.
+Future<void> setImmersiveSystemUi() {
+  return SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+}
+
 closeConnection({String? id}) {
   if (isAndroid || isIOS) {
     () async {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-          overlays: SystemUiOverlay.values);
+      await setEdgeToEdgeSystemUi();
       gFFI.chatModel.hideChatOverlay();
       Navigator.popUntil(globalKey.currentContext!, ModalRoute.withName("/"));
       stateGlobal.isInMainPage = true;

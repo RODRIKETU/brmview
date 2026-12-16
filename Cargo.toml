@@ -291,8 +291,13 @@ osx_info_plist_exts = ["res/osx_camera_info.plist"]
 lto = true
 codegen-units = 1
 panic = 'abort'
+# 3 is speed. "z" only shrinks; lto + codegen-units = 1 is the whole-program pass.
+opt-level = 3
+# Keep global #[no_mangle] exports. flutter_rust_bridge loads them with dlsym.
+# On Darwin, rustc 1.75 `strip` (this flag) is `strip -x` for dylib/cdylib and
+# plain `strip` for a staticlib. The iOS target keeps STRIP_STYLE = non-global
+# so the app binary does not drop those exports.
 strip = true
-#opt-level = 'z' # only have smaller size after strip
 rpath = true
 
 [profile.dev]

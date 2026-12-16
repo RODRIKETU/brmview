@@ -102,7 +102,11 @@ class HomePageState extends State<HomePage> {
               }
             }),
           ),
-          body: _pages.elementAt(_selectedIndex),
+          body: edgeSafe(
+            _pages.elementAt(_selectedIndex),
+            top: false,
+            bottom: false,
+          ),
         ));
   }
 
