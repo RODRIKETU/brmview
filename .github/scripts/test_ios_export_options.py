@@ -47,6 +47,9 @@ class IosExportOptionsTests(unittest.TestCase):
         self.assertEqual(
             export_options.export_method_for_xcode("16.2"), "app-store-connect"
         )
+        self.assertEqual(
+            export_options.export_method_for_xcode("26.3"), "app-store-connect"
+        )
 
     def test_cli_writes_plist_and_env_without_the_profile_name(self):
         with tempfile.TemporaryDirectory() as directory:

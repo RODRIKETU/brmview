@@ -4,6 +4,10 @@ O workflow [Mobile release](../.github/workflows/mobile-release.yml) gera o Andr
 
 O `versionCode` do Android e o build number do iOS saem de `flutter/pubspec.yaml`. O workflow não passa `--build-name` nem `--build-number`.
 
+O job iOS continua no runner `macos-15-intel`, o pool que adquire a máquina. O `macos-15` arm64 não adquire runner, e `macos-latest` é a imagem `macos-26` arm64, que este job já deixou pelo mesmo motivo. Essa imagem Intel ainda abre no Xcode 16.4 (SDK iOS 18.5, recusado pelo App Store Connect). O workflow seleciona o Xcode 26 mais novo instalado nela. O Xcode 26.4 ou mais novo exige macOS 26 e não está nessa imagem; o mais novo disponível hoje é o 26.3, com SDK iOS 26.2.
+
+O Flutter desse job é o 3.44.9. O 3.24.5 não tem suporte ao Xcode 26. O 3.44.9 já é a linha do macOS arm64 neste repositório, com os mesmos patches e a mesma bridge, e o `Flutter.framework` dessa versão foi gerado com o SDK iOS 26. Android e desktop seguem no 3.24.5. A assinatura e o envio ao TestFlight não mudam. Um pull request que altera o workflow compila o IPA e não envia.
+
 ## Como publicar
 
 1. Em `flutter/pubspec.yaml`, suba a versão. O formato é `nome+build`, por exemplo `1.5.5+76`. O nome (`1.5.5`) vira `versionName` e `CFBundleShortVersionString`. O número depois do `+` (`76`) vira `versionCode` e `CFBundleVersion`.
