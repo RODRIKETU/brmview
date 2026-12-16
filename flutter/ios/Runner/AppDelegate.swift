@@ -15,22 +15,13 @@ import AVFoundation
       NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
     }
     dummyMethodToEnforceBundling();
+    // Flutter 3.44 leaves the Metal surface blank on iOS 26 when a UIScene
+    // delegate is installed (flutter/flutter#186572). Stay on the application
+    // life cycle: plugins, including the cold-start URL, register here.
+    GeneratedPluginRegistrant.register(with: self)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  // With the UIScene life cycle, the FlutterViewController only exists once the scene
-  // connects, and FlutterAppDelegate reaches its engine through `window`. A launch URL
-  // also arrives with the scene instead of in launchOptions, so forward it to plugins here.
-  func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
-    self.window = window
-    GeneratedPluginRegistrant.register(with: self)
-    var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
-    if let launchURL = launchURL {
-      launchOptions[.url] = launchURL
-    }
-    _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: launchOptions)
-  }
-    
   public func dummyMethodToEnforceBundling() {
       dummy_method_to_enforce_bundling();
     session_get_rgba(nil, 0);

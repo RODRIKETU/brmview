@@ -687,7 +687,11 @@ jobs:
       - name: Keep CocoaPods for Flutter 3.44
         # 3.44 turns on Swift Package Manager by default and would migrate
         # Runner.xcodeproj. The iOS plugins still ship podspecs.
-        run: flutter config --no-enable-swift-package-manager
+        run: |
+          flutter config --no-enable-swift-package-manager
+          # Flutter 3.44's UIScene migration paints a black screen on iOS 26.
+          # The Runner no longer ships a scene delegate; do not add one back.
+          flutter config --no-enable-uiscene-migration
 
       - name: Patch RustDesk sources for Flutter 3.44
         # The script uses GNU sed. macOS sed rejects `sed -i` without a suffix.

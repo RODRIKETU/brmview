@@ -8,6 +8,8 @@ O job iOS roda em `macos-26-intel`. O `macos-15-intel` deixou de adquirir runner
 
 O Flutter desse job é o 3.44.9. O 3.24.5 não tem suporte ao Xcode 26. O 3.44.9 já é a linha do macOS arm64 neste repositório, com os mesmos patches e a mesma bridge, e o `Flutter.framework` dessa versão foi gerado com o SDK iOS 26. Android e desktop seguem no 3.24.5. A assinatura e o envio ao TestFlight não mudam.
 
+O app iOS não usa `UIScene`. No Flutter 3.44 esse ciclo deixa a superfície Metal em preto no iOS 26, com o Dart rodando por baixo. O `SceneDelegate` saiu e os plugins voltam a se registrar em `didFinishLaunching`. O job desliga a migração automática (`flutter config --no-enable-uiscene-migration`). O Xcode 27, com o SDK iOS 27, passa a exigir `UIScene` para o processo abrir; isso fica para quando o engine pintar com `FlutterSceneDelegate`.
+
 ## Como publicar
 
 1. Em `flutter/pubspec.yaml`, suba a versão. O formato é `nome+build`, por exemplo `1.5.5+76`. O nome (`1.5.5`) vira `versionName` e `CFBundleShortVersionString`. O número depois do `+` (`76`) vira `versionCode` e `CFBundleVersion`.
