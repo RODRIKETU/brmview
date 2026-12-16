@@ -3,8 +3,7 @@ name: Mobile release
 # Tag mobile-v* or Actions → Mobile release → Run workflow.
 # Android is one job: signed release AAB, arm64-v8a and armeabi-v7a only.
 # iOS repeats the TestFlight job in flutter-build.yml.
-# The iOS build number comes from flutter/pubspec.yaml.
-# The Play versionCode/versionName are pinned in flutter/android/app/build.gradle.
+# versionCode and the iOS build number come from flutter/pubspec.yaml.
 # vcpkg binaries are cached per triplet. The key is the runner, the triplet, and a hash of
 # vcpkg.json (the baseline is in that file) plus res/vcpkg and res/vcpkg-triplets.
 # flutter-build.yml still skips this cache on published desktop builds.
@@ -424,9 +423,7 @@ jobs:
           # Same temporary debug config as flutter-build.yml; jarsigner applies the upload key next.
           sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
           cd flutter
-          # Do not pass --build-name or --build-number. Flutter still records
-          # pubspec.yaml in local.properties (checked below). The version inside
-          # the AAB is the pin in android/app/build.gradle.
+          # Do not pass --build-name or --build-number: both come from pubspec.yaml.
           flutter build appbundle --release --target-platform android-arm64,android-arm
           version_line="$(awk '/^version:/ { print $2; exit }' pubspec.yaml)"
           name="${version_line%%+*}"
@@ -442,14 +439,10 @@ jobs:
           code="${code//$'\r'/}"
           ver="${ver//$'\r'/}"
           if [[ "${code}" != "${build}" || "${ver}" != "${name}" ]]; then
-            echo "::error::flutter/pubspec.yaml (${name}+${build}) was not copied to local.properties (got ${ver}+${code}). The Play version is pinned in android/app/build.gradle."
+            echo "::error::Android versionName/versionCode must come from flutter/pubspec.yaml (${name}+${build}), got ${ver}+${code}"
             exit 1
           fi
-          echo "Using versionName ${ver} versionCode ${code} from flutter/pubspec.yaml (iOS / Flutter tool)"
-          gradle_file="android/app/build.gradle"
-          play_code="$(awk '/^[[:space:]]*versionCode [0-9]+/ { print $2; exit }' "${gradle_file}")"
-          play_name="$(awk -F'"' '/versionName "/ { print $2; exit }' "${gradle_file}")"
-          echo "Play release is versionName ${play_name} versionCode ${play_code} from android/app/build.gradle"
+          echo "Using versionName ${ver} versionCode ${code} from flutter/pubspec.yaml"
           mkdir -p ../signed-aab
           mv build/app/outputs/bundle/release/app-release.aab ../signed-aab/app-release.aab
 
