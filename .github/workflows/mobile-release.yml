@@ -1,7 +1,7 @@
 name: Mobile release
 
 # Tag mobile-v* or Actions → Mobile release → Run workflow.
-# Android is one job: signed release AAB, arm64-v8a and armeabi-v7a only.
+# Android is one job: signed release AAB, arm64-v8a, armeabi-v7a and x86_64.
 # iOS repeats the TestFlight job in flutter-build.yml.
 # versionCode and the iOS build number come from flutter/pubspec.yaml.
 # vcpkg binaries are cached per triplet. The key is the runner, the triplet, and a hash of
@@ -277,6 +277,13 @@ jobs:
           path: ${{ runner.temp }}/vcpkg-bincache/arm-neon-android
           key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-arm-neon-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
+      - name: Restore vcpkg binary cache (x64-android)
+        id: vcpkg-cache-x64
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/x64-android
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-x64-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+
       - name: Install vcpkg dependencies
         id: vcpkg-install
         shell: bash
@@ -292,11 +299,12 @@ jobs:
             done
           }
           cache_root="${RUNNER_TEMP}/vcpkg-bincache"
-          mkdir -p "${cache_root}/arm64-android" "${cache_root}/arm-neon-android"
+          mkdir -p "${cache_root}/arm64-android" "${cache_root}/arm-neon-android" "${cache_root}/x64-android"
           # A second manifest install into the same root removes the other triplet
           # (arm64 ffmpeg headers disappear before the arm64 Rust build).
           arm64_root="${VCPKG_ROOT}/installed-arm64-android"
           arm_root="${VCPKG_ROOT}/installed-arm-neon-android"
+          x64_root="${VCPKG_ROOT}/installed-x64-android"
           install_triplet() {
             local triplet="$1" root="$2" cache_name="$3"
             mkdir -p "${root}"
@@ -310,16 +318,20 @@ jobs:
           }
           install_triplet arm64-android "${arm64_root}" arm64-android
           install_triplet arm-neon-android "${arm_root}" arm-neon-android
+          install_triplet x64-android "${x64_root}" x64-android
           # cargo looks up arm-android, not the neon triplet name.
           ln -sfn arm-neon-android "${arm_root}/arm-android"
           test -f "${arm64_root}/arm64-android/include/libavutil/attributes.h"
           test -f "${arm_root}/arm-android/include/libavutil/attributes.h"
+          test -f "${x64_root}/x64-android/include/libavutil/attributes.h"
           echo "arm64_root=${arm64_root}" >> "${GITHUB_ENV}"
           echo "arm_root=${arm_root}" >> "${GITHUB_ENV}"
-          for abi in arm64 arm; do
+          echo "x64_root=${x64_root}" >> "${GITHUB_ENV}"
+          for abi in arm64 arm x64; do
             case "${abi}" in
               arm64) dir="${cache_root}/arm64-android" ;;
               arm) dir="${cache_root}/arm-neon-android" ;;
+              x64) dir="${cache_root}/x64-android" ;;
             esac
             if [ -n "$(find "${dir}" -name '*.zip' -print -quit)" ]; then
               echo "${abi}=true" >> "$GITHUB_OUTPUT"
@@ -344,6 +356,14 @@ jobs:
           path: ${{ runner.temp }}/vcpkg-bincache/arm-neon-android
           key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-arm-neon-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
+      - name: Save vcpkg binary cache (x64-android)
+        if: success() && steps.vcpkg-cache-x64.outputs.cache-hit != 'true' && steps.vcpkg-install.outputs.x64 == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache/x64-android
+          key: vcpkg-mobile-${{ runner.os }}-${{ runner.arch }}-x64-android-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -354,7 +374,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
           components: "rustfmt"
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
@@ -382,6 +402,10 @@ jobs:
           ./flutter/ndk_arm64.sh
           use_installed "${arm_root}"
           ./flutter/ndk_arm.sh
+          # x86_64 uses ndk_x64.sh (feature flutter, no hwcodec), same as the
+          # 1.5.5 split. build.rs still links ndk_compat from x64-android.
+          use_installed "${x64_root}"
+          ./flutter/ndk_x64.sh
           ndk_lib="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           install_lib() {
             local abi="$1" src_target="$2" cxx="$3"
@@ -392,16 +416,28 @@ jobs:
           }
           install_lib arm64-v8a aarch64-linux-android aarch64-linux-android
           install_lib armeabi-v7a armv7-linux-androideabi arm-linux-androideabi
+          install_lib x86_64 x86_64-linux-android x86_64-linux-android
           symroot="${RUNNER_TEMP}/native-debug-symbols"
           rm -rf "${symroot}"
-          for abi in arm64-v8a armeabi-v7a; do
+          for abi in arm64-v8a armeabi-v7a x86_64; do
             mkdir -p "${symroot}/lib/${abi}"
             cp "flutter/android/app/src/main/jniLibs/${abi}/." "${symroot}/lib/${abi}/"
           done
           mkdir -p native-debug-symbols/release
-          (cd "${symroot}" && zip -r "${GITHUB_WORKSPACE}/native-debug-symbols/release/native-debug-symbols.zip" .)
-          llvm_strip="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          find flutter/android/app/src/main/jniLibs -name '*.so' -exec "${llvm_strip}" --strip-unneeded {} +
+          symbols_zip="${GITHUB_WORKSPACE}/native-debug-symbols/release/native-debug-symbols.zip"
+          (cd "${symroot}" && zip -r "${symbols_zip}" .)
+          unzip -l "${symbols_zip}" > "${RUNNER_TEMP}/native-debug-symbols.list"
+          llvm_bin="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          find flutter/android/app/src/main/jniLibs -name '*.so' -exec "${llvm_bin}/llvm-strip" --strip-unneeded {} +
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            packed="flutter/android/app/src/main/jniLibs/${abi}/librustdesk.so"
+            saved="${symroot}/lib/${abi}/librustdesk.so"
+            test -s "${packed}"
+            test "$(stat -c%s "${packed}")" -lt "$(stat -c%s "${saved}")"
+            nm_out="$("${llvm_bin}/llvm-nm" -D "${packed}")"
+            [[ "${nm_out}" == *Java_ffi_FFI_* ]]
+            grep -q "lib/${abi}/librustdesk.so" "${RUNNER_TEMP}/native-debug-symbols.list"
+          done
 
       # Tag builds are not the default branch, so the action would otherwise
       # restore the dependency cache and never save it.
@@ -439,7 +475,7 @@ jobs:
           sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
           cd flutter
           # Do not pass --build-name or --build-number: both come from pubspec.yaml.
-          flutter build appbundle --release --target-platform android-arm64,android-arm
+          flutter build appbundle --release --target-platform android-arm64,android-arm,android-x64
           version_line="$(awk '/^version:/ { print $2; exit }' pubspec.yaml)"
           name="${version_line%%+*}"
           build="${version_line#*+}"
@@ -491,9 +527,9 @@ jobs:
           aab="signed-aab/app-release.aab"
           abis="$(unzip -Z1 "${aab}" | sed -n 's#.*lib/\([^/]*\)/.*#\1#p' | sort -u)"
           printf '%s\n' "${abis}"
-          want="$(printf '%s\n' arm64-v8a armeabi-v7a)"
+          want="$(printf '%s\n' arm64-v8a armeabi-v7a x86_64)"
           if [[ "${abis}" != "${want}" ]]; then
-            echo "::error::AAB must contain only arm64-v8a and armeabi-v7a, got: ${abis}"
+            echo "::error::AAB must contain arm64-v8a, armeabi-v7a and x86_64, got: ${abis}"
             exit 1
           fi
 
@@ -502,7 +538,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dest="$(bash .github/scripts/rename-release-asset.sh signed-aab/app-release.aab android arm aab)"
+          dest="$(bash .github/scripts/rename-release-asset.sh signed-aab/app-release.aab android universal aab)"
           echo "path=${dest}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload signed AAB
