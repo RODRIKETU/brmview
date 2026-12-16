@@ -170,7 +170,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Local Port", "پورت محلی"),
         ("Local Address", "آدرس محلی"),
         ("Change Local Port", "تغییر پورت محلی"),
-        ("setup_server_tip", "برای اتصال سریع‌تر، سرور شخصی خود را راه‌اندازی کنید"),
         ("Too short, at least 6 characters.", "بسیار کوتاه است؛ حداقل 6 کاراکتر مورد نیاز است."),
         ("The confirmation is not identical.", "تأیید رمز عبور یکسان نیست."),
         ("Permissions", "مجوزها"),

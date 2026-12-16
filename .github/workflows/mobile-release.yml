@@ -109,8 +109,14 @@ jobs:
           set -euo pipefail
           cargo install cargo-expand --version "${CARGO_EXPAND_VERSION}" --locked
           cargo install flutter_rust_bridge_codegen --version "${FLUTTER_RUST_BRIDGE_VERSION}" --features "uuid" --locked
-          # extended_text 14 needs a newer Dart than Flutter 3.22.3.
-          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          # Flutter 3.22.3 is Dart 3.4.4. These pins need Dart 3.5, so the
+          # bridge job resolves the older set recorded in the lock patch.
+          sed -i \
+            -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' \
+            -e 's/sqflite: 2.4.1/sqflite: 2.3.3+1/g' \
+            -e 's/file_picker: 10.3.10/file_picker: 8.3.2/g' \
+            -e 's/wakelock_plus: 1.3.2/wakelock_plus: 1.3.0/g' \
+            flutter/pubspec.yaml
           git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
           (cd flutter && flutter pub get --enforce-lockfile)
 
@@ -543,7 +549,7 @@ jobs:
           - {
               arch: aarch64,
               target: aarch64-apple-ios,
-              os: macos-latest,
+              os: macos-15-intel,
               vcpkg-triplet: arm64-ios,
             }
     steps:
