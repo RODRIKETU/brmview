@@ -42,7 +42,11 @@ class _ScanPageState extends State<ScanPage> {
           _buildCameraSwitchButton(),
         ],
       ),
-      body: _buildQrView(context),
+      // The scanner fills the page. Keep the camera out of the navigation
+      // bar and side cutouts; the app bar already clears the status bar.
+      body: isAndroid
+          ? SafeArea(top: false, child: _buildQrView(context))
+          : _buildQrView(context),
     );
   }
 

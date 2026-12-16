@@ -5,3 +5,61 @@
 
 # Keep rustls-platform-verifier classes for JNI
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+
+# librustdesk.so exports Java_ffi_FFI_* and resolves that class by name.
+# The default Android rules keep native methods, but the class name has to
+# stay `ffi.FFI` or the JNI linkage fails at load.
+-keep class ffi.FFI { *; }
+
+# Rust calls these by name (JNI CallVoidMethod / CallObjectMethod) on a
+# live instance. R8 would rename them; the native library would not find them.
+# MainService, MainApplication, activities and receivers are also kept as
+# manifest components by the default Android rules. The member rules below
+# are the ones that are not implied by being a Service or Application.
+-keepclassmembers class com.digmidia.brmview.MainService {
+    void rustPointerInput(int, int, int, int);
+    void rustKeyEventInput(byte[]);
+    java.lang.String rustGetByName(java.lang.String);
+    void rustSetByName(java.lang.String, java.lang.String, java.lang.String);
+}
+-keepclassmembers class com.digmidia.brmview.MainApplication {
+    java.lang.String rustDocumentStorage(java.lang.String);
+}
+-keepclassmembers class com.digmidia.brmview.RdClipboardManager {
+    void rustUpdateClipboard(byte[]);
+    void rustEnableClientClipboard(boolean);
+}
+
+# Manifest components. The default proguard-android-optimize.txt already
+# keeps Activity, Service, Application and BroadcastReceiver subclasses.
+# Repeated here so a future default-file change cannot drop them:
+# MainActivity, PermissionRequestTransparentActivity, MainService,
+# InputService, FloatingWindowService, BootReceiver, MainApplication.
+-keep class com.digmidia.brmview.MainActivity { *; }
+-keep class com.digmidia.brmview.PermissionRequestTransparentActivity { *; }
+-keep class com.digmidia.brmview.MainService { *; }
+-keep class com.digmidia.brmview.InputService { *; }
+-keep class com.digmidia.brmview.FloatingWindowService { *; }
+-keep class com.digmidia.brmview.BootReceiver { *; }
+-keep class com.digmidia.brmview.MainApplication { *; }
+
+# Flutter embedding and plugins. The engine is called from Dart and from
+# GeneratedPluginRegistrant by name. Flutter's own proguard file is also
+# merged by the Flutter Gradle plugin; these rules stay if that merge changes.
+-keep class io.flutter.app.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keep class io.flutter.util.** { *; }
+-keep class io.flutter.view.** { *; }
+-keep class io.flutter.** { *; }
+-keep class io.flutter.plugins.** { *; }
+-dontwarn io.flutter.embedding.**
+-keep class * implements io.flutter.embedding.engine.plugins.FlutterPlugin { *; }
+
+# XXPermissions looks up activities and permission constants by name.
+-keep class com.hjq.permissions.** { *; }
+
+# flutter_rust_bridge 1.80 talks to Rust through dart:ffi, not Java.
+# There is no FRB Java package to keep. Gson is not a dependency;
+# JSON in the app uses org.json, which does not need keep rules.
+# Other Flutter plugins ship consumer ProGuard rules inside their AARs
+# (image_picker, url_launcher, path_provider, sqflite, package_info).

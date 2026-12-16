@@ -716,11 +716,24 @@ String formatDurationToTime(Duration duration) {
   return "${totalTime.toString().padLeft(2, "0")}:${mins.toString().padLeft(2, "0")}:${secs.toString().padLeft(2, "0")}";
 }
 
+/// Bars visible again after an immersive session.
+///
+/// Android 15 (targetSdk 35+) is edge-to-edge on every version of the app,
+/// so older Android releases use the same mode. Icon and scrim colors are
+/// left unset: [SystemUiOverlayStyle] bar colors call the APIs Play Console
+/// flags. iOS keeps the previous manual overlay mode.
+Future<void> setMobileSystemUiVisible() {
+  if (isAndroid) {
+    return SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+  return SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+      overlays: SystemUiOverlay.values);
+}
+
 closeConnection({String? id}) {
   if (isAndroid || isIOS) {
     () async {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-          overlays: SystemUiOverlay.values);
+      await setMobileSystemUiVisible();
       gFFI.chatModel.hideChatOverlay();
       Navigator.popUntil(globalKey.currentContext!, ModalRoute.withName("/"));
       stateGlobal.isInMainPage = true;

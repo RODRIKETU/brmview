@@ -174,6 +174,9 @@ void runMainApp(bool startService) async {
 }
 
 void runMobileApp() async {
+  if (isAndroid) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
   await initEnv(kAppTypeMain);
   checkUpdate();
   if (isAndroid) androidChannelInit();
@@ -418,6 +421,24 @@ WindowOptions getHiddenTitleBarWindowOptions(
   );
 }
 
+/// Drops the status-bar color from the Android app-bar overlay.
+///
+/// [AppBar] otherwise sends its background as `statusBarColor`, and the
+/// Flutter 3.24 engine turns that into `Window.setStatusBarColor`. Both
+/// themes use a dark app-bar background (primary blue, or the dark surface),
+/// so the status icons stay light. iOS and desktop keep [theme].
+ThemeData _androidEdgeToEdgeTheme(ThemeData theme) {
+  if (!isAndroid) return theme;
+  return theme.copyWith(
+    appBarTheme: theme.appBarTheme.copyWith(
+      systemOverlayStyle: const SystemUiOverlayStyle(
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+      ),
+    ),
+  );
+}
+
 class App extends StatefulWidget {
   @override
   State<App> createState() => _AppState();
@@ -498,8 +519,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           title: isWeb
               ? '${bind.mainGetAppNameSync()} Web Client V2 (Preview)'
               : bind.mainGetAppNameSync(),
-          theme: MyTheme.lightTheme,
-          darkTheme: MyTheme.darkTheme,
+          theme: _androidEdgeToEdgeTheme(MyTheme.lightTheme),
+          darkTheme: _androidEdgeToEdgeTheme(MyTheme.darkTheme),
           themeMode: MyTheme.currentThemeMode(),
           home: isDesktop
               ? const DesktopTabPage()
