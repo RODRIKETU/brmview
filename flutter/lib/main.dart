@@ -206,31 +206,49 @@ void runMainApp(bool startService) async {
 }
 
 void runMobileApp() {
-  if (!isIOS) {
-    unawaited(_runAndroidApp());
-    return;
-  }
-  // Paint before any native call. On Flutter 3.44 a channel invoked before
-  // its plugin is registered never completes, and the launch storyboard
-  // (black in dark mode) stays up with no crash.
+  // Paint before any native call. On iOS with Flutter 3.44 a channel invoked
+  // before its plugin is registered never completes, and the launch
+  // storyboard stays up. Android paints the same splash, then runs its own
+  // init steps.
   developer.log('boot screen', name: 'brmview.boot');
-  runApp(const BootScreen(message: 'Iniciando'));
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    unawaited(_finishMobileBoot());
-  });
+  showSplashThen(isIOS ? _finishMobileBoot : _finishAndroidBoot);
 }
 
-Future<void> _runAndroidApp() async {
-  await initEnv(kAppTypeMain);
-  checkUpdate();
-  androidChannelInit();
-  platformFFI.syncAndroidServiceAppDirConfigPath();
-  draggablePositions.load();
-  await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
-  gFFI.userModel.refreshCurrentUser();
-  await setEdgeToEdgeSystemUi();
-  runApp(App());
-  await initUniLinks();
+Future<void> _finishAndroidBoot() async {
+  try {
+    await bootStep('initEnv', initEnv(kAppTypeMain));
+    checkUpdate();
+    androidChannelInit();
+    platformFFI.syncAndroidServiceAppDirConfigPath();
+    draggablePositions.load();
+    await bootStep(
+      'cache',
+      Future.wait([
+        gFFI.abModel.loadCache(),
+        gFFI.groupModel.loadCache(),
+      ]),
+    );
+    gFFI.userModel.refreshCurrentUser();
+    try {
+      await bootStep(
+        'system ui',
+        setEdgeToEdgeSystemUi(),
+        timeout: const Duration(seconds: 3),
+      );
+    } catch (e, st) {
+      debugPrint('system ui: $e\n$st');
+      developer.log('$e', name: 'brmview.boot', stackTrace: st, level: 900);
+    }
+    _mobileShellReady = true;
+    runApp(App());
+    try {
+      await initUniLinks();
+    } catch (e, st) {
+      debugPrint('uni links: $e\n$st');
+    }
+  } catch (e, st) {
+    _reportBootFailure(e, st);
+  }
 }
 
 Future<void> _finishMobileBoot() async {
