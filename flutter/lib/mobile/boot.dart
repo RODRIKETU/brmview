@@ -7,12 +7,12 @@ const bootTimeout = Duration(seconds: 12);
 
 const bootSplashIntro = Duration(milliseconds: 700);
 
-const kBootSplashLogo = ValueKey('boot-splash-logo');
-const kBootSplashProgress = ValueKey('boot-splash-progress');
+const bootSplashLogoKey = ValueKey('boot-splash-logo');
+const bootSplashProgressKey = ValueKey('boot-splash-progress');
 
-const kBootSplashLight = Color(0xFFFFFFFF);
-const kBootSplashDark = Color(0xFF18191E);
-const kBootSplashAccent = Color(0xFF0071FF);
+const bootSplashLight = Color(0xFFFFFFFF);
+const bootSplashDark = Color(0xFF18191E);
+const bootSplashAccent = Color(0xFF0071FF);
 
 const _bootSplashScaleBegin = 0.92;
 const _bootSplashLightLogo = 'assets/logo_light.png';
@@ -108,7 +108,7 @@ class BootSplash extends StatelessWidget {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     final logo = dark ? _bootSplashDarkLogo : _bootSplashLightLogo;
     return Scaffold(
-      backgroundColor: dark ? kBootSplashDark : kBootSplashLight,
+      backgroundColor: dark ? bootSplashDark : bootSplashLight,
       body: SafeArea(
         child: Semantics(
           label: 'Iniciando',
@@ -182,7 +182,7 @@ class _BootMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final logoWidth = width > 288 ? 240.0 : width - 48;
-    final shown = intro.clamp(0.0, 1.0);
+    final shown = intro.clamp(0.0, 1.0).toDouble();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -192,7 +192,7 @@ class _BootMark extends StatelessWidget {
             scale: _bootSplashScaleBegin + (1 - _bootSplashScaleBegin) * shown,
             child: Image.asset(
               logo,
-              key: kBootSplashLogo,
+              key: bootSplashLogoKey,
               width: logoWidth,
               fit: BoxFit.contain,
               filterQuality: FilterQuality.medium,
@@ -203,16 +203,16 @@ class _BootMark extends StatelessWidget {
         const SizedBox(height: 28),
         animateProgress
             ? const SizedBox(
-                key: kBootSplashProgress,
+                key: bootSplashProgressKey,
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: kBootSplashAccent,
+                  color: bootSplashAccent,
                 ),
               )
             : const SizedBox(
-                key: kBootSplashProgress,
+                key: bootSplashProgressKey,
                 width: 22,
                 height: 22,
                 child: DecoratedBox(
