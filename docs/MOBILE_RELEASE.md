@@ -4,6 +4,12 @@ O workflow [Mobile release](../.github/workflows/mobile-release.yml) gera o Andr
 
 O `versionCode` do Android e o build number do iOS saem de `flutter/pubspec.yaml`. O workflow não passa `--build-name` nem `--build-number`.
 
+O job iOS roda em `macos-26-intel`. O `macos-15-intel` deixou de adquirir runner. Os DMGs 1.5.5 saíram nesse rótulo (x86_64) e em `macos-26` (arm64); o Intel pegou a máquina primeiro. A imagem abre no Xcode 26.6 (SDK iOS 26.5). O workflow seleciona o Xcode 26 mais novo instalado, então o 26.4 ou mais novo entra quando estiver na imagem. O cache do vcpkg desse job leva `xcode26` na chave e não reaproveita objetos compilados com o Xcode 16.4.
+
+O Flutter desse job é o 3.44.9. O 3.24.5 não tem suporte ao Xcode 26. O 3.44.9 já é a linha do macOS arm64 neste repositório, com os mesmos patches e a mesma bridge, e o `Flutter.framework` dessa versão foi gerado com o SDK iOS 26. Android e desktop seguem no 3.24.5. A assinatura e o envio ao TestFlight não mudam.
+
+O app iOS não usa `UIScene`. O job desliga a migração automática (`flutter config --no-enable-uiscene-migration`). No Flutter 3.44 o `Main.storyboard` sobe o engine antes de `didFinishLaunching`, então os plugins se registram em `didInitializeImplicitFlutterEngine`. Sem isso o Dart espera um canal nativo e a tela de abertura não sai. O Xcode 27, com o SDK iOS 27, passa a exigir `UIScene` para o processo abrir; isso fica para quando o engine pintar com `FlutterSceneDelegate`.
+
 ## Como publicar
 
 1. Em `flutter/pubspec.yaml`, suba a versão. O formato é `nome+build`, por exemplo `1.5.5+76`. O nome (`1.5.5`) vira `versionName` e `CFBundleShortVersionString`. O número depois do `+` (`76`) vira `versionCode` e `CFBundleVersion`.

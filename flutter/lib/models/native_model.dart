@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../common.dart';
 import '../generated_bridge.dart';
+import 'ffi_binding_gate.dart';
 
 final class RgbaFrame extends Struct {
   @Uint32()
@@ -49,7 +50,7 @@ class PlatformFFI {
   // _homeDir is only needed for Android and IOS.
   String _homeDir = '';
   final _eventHandlers = <String, Map<String, HandleEvent>>{};
-  late RustdeskImpl _ffiBind;
+  final _binding = FfiBindingGate<RustdeskImpl>();
   late String _appType;
   StreamEventHandler? _eventCallback;
 
@@ -58,9 +59,9 @@ class PlatformFFI {
   static final PlatformFFI instance = PlatformFFI._();
   final _toAndroidChannel = const MethodChannel('mChannel');
 
-  RustdeskImpl get ffiBind => _ffiBind;
+  RustdeskImpl get ffiBind => _binding.value;
   @visibleForTesting
-  void setBindingForTesting(RustdeskImpl binding) => _ffiBind = binding;
+  void setBindingForTesting(RustdeskImpl binding) => _binding.publish(binding);
 
   F3? _session_get_rgba;
 
@@ -80,7 +81,8 @@ class PlatformFFI {
   }
 
   bool registerEventHandler(
-      String eventName, String handlerName, HandleEvent handler, {bool replace = false}) {
+      String eventName, String handlerName, HandleEvent handler,
+      {bool replace = false}) {
     debugPrint('registerEventHandler $eventName $handlerName');
     var handlers = _eventHandlers[eventName];
     if (handlers == null) {
@@ -105,7 +107,7 @@ class PlatformFFI {
   }
 
   String translate(String name, String locale) =>
-      _ffiBind.translate(name: name, locale: locale);
+      ffiBind.translate(name: name, locale: locale);
 
   Uint8List? getRgba(SessionID sessionId, int display, int bufSize) {
     if (_session_get_rgba == null) return null;
@@ -124,14 +126,14 @@ class PlatformFFI {
   }
 
   int getRgbaSize(SessionID sessionId, int display) =>
-      _ffiBind.sessionGetRgbaSize(sessionId: sessionId, display: display);
+      ffiBind.sessionGetRgbaSize(sessionId: sessionId, display: display);
   void nextRgba(SessionID sessionId, int display) =>
-      _ffiBind.sessionNextRgba(sessionId: sessionId, display: display);
+      ffiBind.sessionNextRgba(sessionId: sessionId, display: display);
   void registerPixelbufferTexture(SessionID sessionId, int display, int ptr) =>
-      _ffiBind.sessionRegisterPixelbufferTexture(
+      ffiBind.sessionRegisterPixelbufferTexture(
           sessionId: sessionId, display: display, ptr: ptr);
   void registerGpuTexture(SessionID sessionId, int display, int ptr) =>
-      _ffiBind.sessionRegisterGpuTexture(
+      ffiBind.sessionRegisterGpuTexture(
           sessionId: sessionId, display: display, ptr: ptr);
 
   /// Init the FFI class, loads the native Rust core library.
@@ -151,96 +153,110 @@ class PlatformFFI {
                 // isMacOS? DynamicLibrary.open("liblibrustdesk.dylib") :
                 DynamicLibrary.process();
     debugPrint('initializing FFI $_appType');
-    try {
-      _session_get_rgba = dylib.lookupFunction<F3Dart, F3>("session_get_rgba");
-      try {
-        // SYSTEM user failed
-        _dir = (await getApplicationDocumentsDirectory()).path;
-      } catch (e) {
-        debugPrint('Failed to get documents directory: $e');
-      }
-      _ffiBind = RustdeskImpl(dylib);
-
-      if (isLinux) {
-        if (isMain) {
-          // Start a dbus service for uri links, no need to await
-          _ffiBind.mainStartDbusServer();
-        }
-      } else if (isMacOS && isMain) {
-        // Start ipc service for uri links.
-        _ffiBind.mainStartIpcUrlServer();
-      }
-      _startListenEvent(_ffiBind); // global event
-      try {
-        if (isAndroid) {
-          // Android file transfer uses app-specific storage. User-selected
-          // files enter and leave this workspace through the system picker.
-          _homeDir = (await getExternalStorageDirectory())?.path ??
-              (await getApplicationSupportDirectory()).path;
-        } else if (isIOS) {
-          // The previous code was `_homeDir = (await getDownloadsDirectory())?.path ?? '';`,
-          // which provided the `downloads` path in the sandbox.
-          // It is unclear why we now use the `data` directory in the sandbox instead.
-          _homeDir = _ffiBind.mainGetDataDirIos(appDir: _dir);
-        } else {
-          // no need to set home dir
-        }
-      } catch (e) {
-        debugPrintStack(label: 'initialize failed: $e');
-      }
-      String id = 'NA';
-      String name = 'Flutter';
-      DeviceInfoPlugin deviceInfo = DeviceInfoPlugin();
-      if (isAndroid) {
-        AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
-        name = '${androidInfo.brand}-${androidInfo.model}';
-        id = androidInfo.id.hashCode.toString();
-        androidVersion = androidInfo.version.sdkInt;
-      } else if (isIOS) {
-        IosDeviceInfo iosInfo = await deviceInfo.iosInfo;
-        name = iosInfo.utsname.machine;
-        id = iosInfo.identifierForVendor.hashCode.toString();
-      } else if (isLinux) {
-        LinuxDeviceInfo linuxInfo = await deviceInfo.linuxInfo;
-        name = linuxInfo.name;
-        id = linuxInfo.machineId ?? linuxInfo.id;
-      } else if (isWindows) {
+    // Store the binding before the documents-directory await. iOS has already
+    // painted a frame by then, and the global models read `bind` as soon as
+    // init() returns. Looking up session_get_rgba in this same try used to
+    // skip the assignment; the next read was LateInitializationError.
+    await withPublishedBinding(
+      open: () => RustdeskImpl(dylib),
+      publish: _binding.publish,
+      body: () async {
         try {
-          // request windows build number to fix overflow on win7
-          windowsBuildNumber = getWindowsTargetBuildNumber();
-          WindowsDeviceInfo winInfo = await deviceInfo.windowsInfo;
-          name = winInfo.computerName;
-          id = winInfo.computerName;
+          try {
+            _session_get_rgba =
+                dylib.lookupFunction<F3Dart, F3>("session_get_rgba");
+          } catch (e) {
+            debugPrint('session_get_rgba unavailable: $e');
+          }
+          try {
+            // SYSTEM user failed
+            _dir = (await getApplicationDocumentsDirectory()).path;
+          } catch (e) {
+            debugPrint('Failed to get documents directory: $e');
+          }
+
+          if (isLinux) {
+            if (isMain) {
+              // Start a dbus service for uri links, no need to await
+              ffiBind.mainStartDbusServer();
+            }
+          } else if (isMacOS && isMain) {
+            // Start ipc service for uri links.
+            ffiBind.mainStartIpcUrlServer();
+          }
+          _startListenEvent(ffiBind); // global event
+          try {
+            if (isAndroid) {
+              // Android file transfer uses app-specific storage. User-selected
+              // files enter and leave this workspace through the system picker.
+              _homeDir = (await getExternalStorageDirectory())?.path ??
+                  (await getApplicationSupportDirectory()).path;
+            } else if (isIOS) {
+              // The previous code was `_homeDir = (await getDownloadsDirectory())?.path ?? '';`,
+              // which provided the `downloads` path in the sandbox.
+              // It is unclear why we now use the `data` directory in the sandbox instead.
+              _homeDir = ffiBind.mainGetDataDirIos(appDir: _dir);
+            } else {
+              // no need to set home dir
+            }
+          } catch (e) {
+            debugPrintStack(label: 'initialize failed: $e');
+          }
+          String id = 'NA';
+          String name = 'Flutter';
+          DeviceInfoPlugin deviceInfo = DeviceInfoPlugin();
+          if (isAndroid) {
+            AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
+            name = '${androidInfo.brand}-${androidInfo.model}';
+            id = androidInfo.id.hashCode.toString();
+            androidVersion = androidInfo.version.sdkInt;
+          } else if (isIOS) {
+            IosDeviceInfo iosInfo = await deviceInfo.iosInfo;
+            name = iosInfo.utsname.machine;
+            id = iosInfo.identifierForVendor.hashCode.toString();
+          } else if (isLinux) {
+            LinuxDeviceInfo linuxInfo = await deviceInfo.linuxInfo;
+            name = linuxInfo.name;
+            id = linuxInfo.machineId ?? linuxInfo.id;
+          } else if (isWindows) {
+            try {
+              // request windows build number to fix overflow on win7
+              windowsBuildNumber = getWindowsTargetBuildNumber();
+              WindowsDeviceInfo winInfo = await deviceInfo.windowsInfo;
+              name = winInfo.computerName;
+              id = winInfo.computerName;
+            } catch (e) {
+              debugPrintStack(label: "get windows device info failed: $e");
+              name = "unknown";
+              id = "unknown";
+            }
+          } else if (isMacOS) {
+            MacOsDeviceInfo macOsInfo = await deviceInfo.macOsInfo;
+            name = macOsInfo.computerName;
+            id = macOsInfo.systemGUID ?? '';
+          }
+          if (isAndroid || isIOS) {
+            debugPrint(
+                '_appType:$_appType,info1-id:$id,info2-name:$name,dir:$_dir,homeDir:$_homeDir');
+          } else {
+            debugPrint(
+                '_appType:$_appType,info1-id:$id,info2-name:$name,dir:$_dir');
+          }
+          if (desktopType == DesktopType.cm) {
+            await ffiBind.cmInit();
+          }
+          await ffiBind.mainDeviceId(id: id);
+          await ffiBind.mainDeviceName(name: name);
+          await ffiBind.mainSetHomeDir(home: _homeDir);
+          await ffiBind.mainInit(
+            appDir: _dir,
+            customClientConfig: '',
+          );
         } catch (e) {
-          debugPrintStack(label: "get windows device info failed: $e");
-          name = "unknown";
-          id = "unknown";
+          debugPrintStack(label: 'initialize failed: $e');
         }
-      } else if (isMacOS) {
-        MacOsDeviceInfo macOsInfo = await deviceInfo.macOsInfo;
-        name = macOsInfo.computerName;
-        id = macOsInfo.systemGUID ?? '';
-      }
-      if (isAndroid || isIOS) {
-        debugPrint(
-            '_appType:$_appType,info1-id:$id,info2-name:$name,dir:$_dir,homeDir:$_homeDir');
-      } else {
-        debugPrint(
-            '_appType:$_appType,info1-id:$id,info2-name:$name,dir:$_dir');
-      }
-      if (desktopType == DesktopType.cm) {
-        await _ffiBind.cmInit();
-      }
-      await _ffiBind.mainDeviceId(id: id);
-      await _ffiBind.mainDeviceName(name: name);
-      await _ffiBind.mainSetHomeDir(home: _homeDir);
-      await _ffiBind.mainInit(
-        appDir: _dir,
-        customClientConfig: '',
-      );
-    } catch (e) {
-      debugPrintStack(label: 'initialize failed: $e');
-    }
+      },
+    );
     version = await getVersion();
   }
 
