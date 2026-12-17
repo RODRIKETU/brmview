@@ -18,7 +18,7 @@ AppDir:
     id: brmview
     name: brmview
     icon: brmview
-    version: 1.5.5
+    version: 1.5.6
     exec: usr/share/brmview/brmview
     exec_args: $@
   apt:
