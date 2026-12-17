@@ -3003,6 +3003,19 @@ pub fn main_set_common(_key: String, _value: String) {
         crate::hbbs_http::downloader::cancel(&_value);
     }
 
+    #[cfg(target_os = "macos")]
+    if _key == "macos-restart-agent" {
+        crate::platform::macos::restart_agent_and_app();
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if _key == "macos-reset-screen-capture" {
+        if let Err(err) = crate::platform::macos::reset_screen_capture_tcc() {
+            log::error!("Failed to reset Screen Recording permission: {err}");
+        }
+        return;
+    }
+
     #[cfg(target_os = "linux")]
     if _key == "clear-gnome-shortcuts-inhibitor-permission" {
         std::thread::spawn(move || {

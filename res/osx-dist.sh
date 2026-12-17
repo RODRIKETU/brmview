@@ -8,7 +8,7 @@ cd flutter; flutter pub get; cd -
 rm rustdesk-$VERSION.dmg
 # security find-identity -v
 codesign --force --options runtime -s $MACOS_CODESIGN_IDENTITY --deep --strict ./flutter/build/macos/Build/Products/Release/BRMView.app -vvv
-create-dmg --icon "BRMView.app" 200 190 --hide-extension "BRMView.app" --window-size 800 400 --app-drop-link 600 185 rustdesk-$VERSION.dmg ./flutter/build/macos/Build/Products/Release/BRMView.app
+create-dmg --volname "BRMView-$VERSION" --icon "BRMView.app" 200 190 --hide-extension "BRMView.app" --window-size 800 400 --app-drop-link 600 185 rustdesk-$VERSION.dmg ./flutter/build/macos/Build/Products/Release/BRMView.app
 codesign --force --options runtime -s $MACOS_CODESIGN_IDENTITY --deep --strict rustdesk-$VERSION.dmg -vvv
 # notarize the rustdesk-${{ env.VERSION }}.dmg
 # Rodriketu Overcome: a failed notary submit must fail the script. There is no set -e.
