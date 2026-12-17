@@ -100,5 +100,71 @@ class MacosUpdateScriptTests(unittest.TestCase):
                 self.assertEqual(result.returncode, exit_code, result.stderr)
 
 
+def rewrite_privilege_template(text, bundle_id, app_name, full_name):
+    text = text.replace("com.carriez.RustDesk", full_name)
+    if bundle_id:
+        text = text.replace("com.carriez.rustdesk", bundle_id)
+    scheme = "\u0001scheme\u0001"
+    text = text.replace("rustdesk://", scheme)
+    text = text.replace("rustdesk", app_name.lower())
+    text = text.replace("RustDesk", app_name)
+    return text.replace(scheme, "rustdesk://")
+
+
+class MacosLaunchdNameTests(unittest.TestCase):
+    def test_install_scripts_use_org_name_and_keep_legacy_cleanup(self):
+        scripts = REPOSITORY_ROOT / "src/platform/privileges_scripts"
+        full_name = "br.com.brmbrasil.BRMView"
+        bundle_id = "com.digmidia.brmview.desktop"
+        for name in ("install.scpt", "uninstall.scpt", "update.scpt", "agent.plist", "daemon.plist"):
+            source = (scripts / name).read_text(encoding="utf-8")
+            rewritten = rewrite_privilege_template(source, bundle_id, "BRMView", full_name)
+            with self.subTest(script=name):
+                self.assertNotIn("com.carriez.RustDesk", rewritten)
+                self.assertNotIn("com.carriez.rustdesk", rewritten)
+                if name != "uninstall.scpt":
+                    self.assertIn(full_name, rewritten)
+        install = rewrite_privilege_template(
+            (scripts / "install.scpt").read_text(encoding="utf-8"),
+            bundle_id,
+            "BRMView",
+            full_name,
+        )
+        self.assertIn(
+            "/Library/LaunchDaemons/br.com.brmbrasil.BRMView_service.plist",
+            install,
+        )
+        self.assertIn(
+            "/Library/LaunchAgents/br.com.brmbrasil.BRMView_server.plist",
+            install,
+        )
+        self.assertIn(
+            "/var/root/Library/Preferences/br.com.brmbrasil.BRMView/",
+            install,
+        )
+        self.assertIn("com.carriez.BRMView_service.plist", install)
+        self.assertIn("com.carriez.BRMView_server.plist", install)
+        uninstall = rewrite_privilege_template(
+            (scripts / "uninstall.scpt").read_text(encoding="utf-8"),
+            bundle_id,
+            "BRMView",
+            full_name,
+        )
+        self.assertIn("/bin/rm -f", uninstall)
+        self.assertIn("com.carriez.BRMView_service.plist", uninstall)
+        update = rewrite_privilege_template(
+            (scripts / "update.scpt").read_text(encoding="utf-8"),
+            bundle_id,
+            "BRMView",
+            full_name,
+        )
+        self.assertIn('set daemon_label to "br.com.brmbrasil.BRMView_service"', update)
+        self.assertIn("com.carriez.BRMView_server", update)
+        self.assertNotIn(
+            '"/Library/LaunchDaemons/com.carriez.{}_service.plist"',
+            MACOS_SOURCE,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
