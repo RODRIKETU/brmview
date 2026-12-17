@@ -247,18 +247,10 @@ pub fn install_service() -> bool {
 // No need to merge the existing dup code, because the code in these two functions are too critical.
 // New code should be written in a common function.
 pub fn is_installed_daemon(prompt: bool) -> bool {
-    let daemon = format!("{}_service.plist", crate::get_full_name());
-    let agent = format!("{}_server.plist", crate::get_full_name());
-    let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
+    let agent_plist_file = launch_agent_plist_path();
     if !prompt {
         // in macos 13, there is new way to check if they are running or enabled, https://developer.apple.com/documentation/servicemanagement/updating-helper-executables-from-earlier-versions-of-macos#Respond-to-changes-in-System-Settings
-        if !std::path::Path::new(&format!("/Library/LaunchDaemons/{}", daemon)).exists() {
-            return false;
-        }
-        if !std::path::Path::new(&agent_plist_file).exists() {
-            return false;
-        }
-        return true;
+        return canonical_launchd_installed();
     }
 
     let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
@@ -389,17 +381,61 @@ fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource) ->
 }
 
 fn correct_app_name(s: &str) -> String {
-    let mut s = s.to_owned();
-    if let Some(bundleid) = get_bundle_id() {
-        s = s.replace("com.carriez.rustdesk", &bundleid);
-    }
-    // The public scheme stays rustdesk:// when the installed name is BRMView.
-    const SCHEME: &str = "\u{1}rustdesk-scheme\u{1}";
-    s = s.replace("rustdesk://", SCHEME);
-    s = s.replace("rustdesk", &crate::get_app_name().to_lowercase());
-    s = s.replace("RustDesk", &crate::get_app_name());
-    s = s.replace(SCHEME, "rustdesk://");
-    s
+    super::launchd_names::rewrite_privilege_template(
+        s,
+        get_bundle_id().as_deref(),
+        &crate::get_app_name(),
+        &crate::get_full_name(),
+    )
+}
+
+fn launch_agent_label() -> String {
+    super::launchd_names::agent_label(&crate::get_full_name())
+}
+
+fn launch_daemon_label() -> String {
+    super::launchd_names::daemon_label(&crate::get_full_name())
+}
+
+fn launch_agent_plist_path() -> String {
+    super::launchd_names::agent_plist_path(&launch_agent_label())
+}
+
+fn launch_daemon_plist_path() -> String {
+    super::launchd_names::daemon_plist_path(&launch_daemon_label())
+}
+
+fn legacy_agent_label() -> String {
+    super::launchd_names::legacy_agent_label(&crate::get_app_name())
+}
+
+fn legacy_daemon_label() -> String {
+    super::launchd_names::legacy_daemon_label(&crate::get_app_name())
+}
+
+fn legacy_agent_plist_path() -> String {
+    super::launchd_names::agent_plist_path(&legacy_agent_label())
+}
+
+fn legacy_daemon_plist_path() -> String {
+    super::launchd_names::daemon_plist_path(&legacy_daemon_label())
+}
+
+fn plist_is_file(path: &str) -> bool {
+    std::fs::symlink_metadata(path)
+        .map(|metadata| metadata.file_type().is_file())
+        .unwrap_or(false)
+}
+
+fn canonical_launchd_installed() -> bool {
+    plist_is_file(&launch_daemon_plist_path()) && plist_is_file(&launch_agent_plist_path())
+}
+
+fn any_launchd_plist_installed() -> bool {
+    plist_is_file(&launch_daemon_plist_path())
+        || plist_is_file(&launch_agent_plist_path())
+        || plist_is_file(&legacy_daemon_plist_path())
+        || plist_is_file(&legacy_agent_plist_path())
 }
 
 fn write_plist_atomically(path: &str, body: &str) -> ResultType<()> {
@@ -425,14 +461,8 @@ fn write_plist_atomically(path: &str, body: &str) -> ResultType<()> {
 }
 
 pub fn write_plists() -> ResultType<()> {
-    let daemon_plist_path = format!(
-        "/Library/LaunchDaemons/com.carriez.{}_service.plist",
-        crate::get_app_name()
-    );
-    let agent_plist_path = format!(
-        "/Library/LaunchAgents/com.carriez.{}_server.plist",
-        crate::get_app_name()
-    );
+    let daemon_plist_path = launch_daemon_plist_path();
+    let agent_plist_path = launch_agent_plist_path();
     let Some(daemon_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("daemon.plist") else {
         bail!("daemon.plist not found in embedded resources");
     };
@@ -453,7 +483,7 @@ pub fn write_plists() -> ResultType<()> {
 
 pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
     // to-do: do together with win/linux about refactory start/stop service
-    if !is_installed_daemon(false) {
+    if !any_launchd_plist_installed() {
         return false;
     }
 
@@ -474,9 +504,8 @@ pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
                 log::error!("run osascript failed: {}", e);
             }
             _ => {
-                let agent = format!("{}_server.plist", crate::get_full_name());
-                let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
-                let uninstalled = !std::path::Path::new(&agent_plist_file).exists();
+                let agent_plist_file = launch_agent_plist_path();
+                let uninstalled = !any_launchd_plist_installed();
                 log::info!(
                     "Agent file {} uninstalled: {}",
                     agent_plist_file,
@@ -489,10 +518,12 @@ pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
                         std::thread::sleep(std::time::Duration::from_millis(300));
                     }
                     crate::ipc::set_option("stop-service", "Y");
-                    std::process::Command::new("launchctl")
-                        .args(&["remove", &format!("{}_server", crate::get_full_name())])
-                        .status()
-                        .ok();
+                    for label in [launch_agent_label(), legacy_agent_label()] {
+                        std::process::Command::new("launchctl")
+                            .args(["remove", &label])
+                            .status()
+                            .ok();
+                    }
                     if show_new_window {
                         std::process::Command::new("open")
                             .arg("-n")
@@ -976,6 +1007,48 @@ pub fn quit_gui() {
     };
 }
 
+pub fn restart_agent_and_app() {
+    let uid = std::process::Command::new("/usr/bin/id")
+        .arg("-u")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|uid| uid.trim().to_owned())
+        .filter(|uid| !uid.is_empty() && uid.chars().all(|c| c.is_ascii_digit()));
+    if let Some(uid) = uid {
+        let target = format!("gui/{uid}/{}", launch_agent_label());
+        match std::process::Command::new("launchctl")
+            .args(["kickstart", "-k", &target])
+            .status()
+        {
+            Ok(status) if !status.success() => {
+                log::warn!("Startup service restart returned {status}");
+            }
+            Err(err) => log::warn!("Failed to restart startup service: {err}"),
+            _ => {}
+        }
+    }
+    if let Err(err) = relaunch_after_update_exit(&crate::get_app_name()) {
+        log::error!("{err}");
+    }
+    quit_gui();
+}
+
+pub fn reset_screen_capture_tcc() -> ResultType<()> {
+    const FALLBACK_BUNDLE_ID: &str = "com.digmidia.brmview.desktop";
+    let bundle_id = get_bundle_id()
+        .filter(|bundle_id| !bundle_id.is_empty())
+        .unwrap_or_else(|| FALLBACK_BUNDLE_ID.to_owned());
+    let status = std::process::Command::new("/usr/bin/tccutil")
+        .args(["reset", "ScreenCapture", &bundle_id])
+        .status()?;
+    if !status.success() {
+        bail!("tccutil reset ScreenCapture failed: {status}");
+    }
+    Ok(())
+}
+
 pub fn update_me() -> ResultType<()> {
     let cmd = std::env::current_exe()?;
     // RustDesk.app/Contents/MacOS/RustDesk
@@ -997,7 +1070,7 @@ fn update_me_from_app_dir(app_dir: String) -> ResultType<()> {
 fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
     let app_name = crate::get_app_name();
     validate_install_app_name(&app_name)?;
-    let is_installed_daemon = is_installed_daemon(false);
+    let launchd_installed = any_launchd_plist_installed();
     let option_stop_service = "stop-service";
     let is_service_stopped = hbb_common::config::option2bool(
         option_stop_service,
@@ -1005,10 +1078,10 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
     );
 
     // Include launchd jobs in the transaction only while the installed service is enabled.
-    if is_installed_daemon && !is_service_stopped {
-        let agent = format!("{}_server.plist", crate::get_full_name());
-        let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
-        update_daemon_agent(agent_plist_file, update_source)?;
+    // A previous build registered com.carriez.{app} instead of {org}.{app}; that
+    // pair still has to be stopped with the bundle or the old job keeps running.
+    if launchd_installed && !is_service_stopped {
+        update_daemon_agent(launch_agent_plist_path(), update_source)?;
     } else {
         let (update_source_path, expected_sha256) = update_source.into_script_args();
         let expected_bundle_id = get_bundle_id()
@@ -1021,7 +1094,7 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
             .arg(std::process::id().to_string())
             .arg(update_source_path)
             .arg(get_active_username())
-            .arg(if is_installed_daemon { "0" } else { "1" })
+            .arg(if launchd_installed { "0" } else { "1" })
             .arg(expected_sha256)
             .arg(expected_bundle_id)
             .output();
@@ -1256,8 +1329,20 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&tmp_dir, std::fs::Permissions::from_mode(0o700))?;
     }
-    let agent_plist = format!("/Library/LaunchAgents/com.carriez.{}_server.plist", app_name);
-    let daemon_plist = format!("/Library/LaunchDaemons/com.carriez.{}_service.plist", app_name);
+    let agent_plist = launch_agent_plist_path();
+    let daemon_plist = launch_daemon_plist_path();
+    let legacy_agent_plist = legacy_agent_plist_path();
+    let legacy_daemon_plist = legacy_daemon_plist_path();
+    let restore_agent_plist = if plist_is_file(&agent_plist) {
+        agent_plist.clone()
+    } else {
+        legacy_agent_plist.clone()
+    };
+    let restore_daemon_plist = if plist_is_file(&daemon_plist) {
+        daemon_plist.clone()
+    } else {
+        legacy_daemon_plist.clone()
+    };
 
     log::info!("[root-update] Starting silent root update from {}", dmg_path);
     // Check sessions before extracting to avoid unnecessary work
@@ -1350,8 +1435,8 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
     // Backups are part of the update transaction. Do not allow the new
     // service binary to overwrite either live plist unless both installed
     // definitions have been captured successfully.
-    backup_update_plist(&daemon_plist, &daemon_plist_bak)?;
-    backup_update_plist(&agent_plist, &agent_plist_bak)?;
+    backup_update_plist(&restore_daemon_plist, &daemon_plist_bak)?;
+    backup_update_plist(&restore_agent_plist, &agent_plist_bak)?;
 
     // Ensure the staged release contains the service executable before we
     // proceed. Plist generation itself is done in this already-root process;
@@ -1389,24 +1474,44 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
     // Write a shell script that runs detached after this function returns.
     // We cannot directly replace /Applications/RustDesk.app while it is running,
     // so we spawn a script that waits, kills processes, copies, and restarts.
-    let daemon_label = format!("com.carriez.{}_service", app_name);
-    let agent_label = format!("com.carriez.{}_server", app_name);
+    let daemon_label = launch_daemon_label();
+    let agent_label = launch_agent_label();
+    let legacy_daemon_label = legacy_daemon_label();
+    let legacy_agent_label = legacy_agent_label();
+    let restore_daemon_label = if restore_daemon_plist == daemon_plist {
+        daemon_label.clone()
+    } else {
+        legacy_daemon_label.clone()
+    };
+    let restore_agent_label = if restore_agent_plist == agent_plist {
+        agent_label.clone()
+    } else {
+        legacy_agent_label.clone()
+    };
     let script_path = format!("{}/rustdesk_update.sh", tmp_dir);
     let script = format!(
         r#"#!/bin/sh
 rollback_done=0
 bundle_swapped=0
+restore_daemon_label='{restore_daemon_label}'
+restore_agent_label='{restore_agent_label}'
+restore_daemon_plist='{restore_daemon_plist}'
+restore_agent_plist='{restore_agent_plist}'
+daemon_label="$restore_daemon_label"
+agent_label="$restore_agent_label"
+daemon_plist="$restore_daemon_plist"
+agent_plist="$restore_agent_plist"
 bootstrap_agent() {{
     agent_uid="$1"
     if [ "$agent_uid" != "0" ]; then
-        launchctl bootstrap gui/"$agent_uid" "{agent_plist}" 2>/dev/null || \
-            launchctl bootstrap user/"$agent_uid" "{agent_plist}" 2>/dev/null || \
-            launchctl load -w "{agent_plist}" 2>/dev/null
+        launchctl bootstrap gui/"$agent_uid" "${{agent_plist}}" 2>/dev/null || \
+            launchctl bootstrap user/"$agent_uid" "${{agent_plist}}" 2>/dev/null || \
+            launchctl load -w "${{agent_plist}}" 2>/dev/null
     else
         # At the login window there is no gui/0 domain.  launchctl load uses
         # the plist's LoginWindow/Aqua session policy instead.
-        launchctl load -w -S LoginWindow "{agent_plist}" 2>/dev/null || \
-            launchctl load -w "{agent_plist}" 2>/dev/null
+        launchctl load -w -S LoginWindow "${{agent_plist}}" 2>/dev/null || \
+            launchctl load -w "${{agent_plist}}" 2>/dev/null
     fi
 }}
 bootstrap_agents() {{
@@ -1429,21 +1534,30 @@ bootout_agents() {{
     stopping_loginwindow_asid=""
     for agent_uid in {uid_list}; do
         if [ "$agent_uid" != "0" ]; then
-            launchctl bootout gui/"$agent_uid"/{agent_label} 2>/dev/null || true
-            launchctl bootout user/"$agent_uid"/{agent_label} 2>/dev/null || true
+            launchctl bootout gui/"$agent_uid"/${{agent_label}} 2>/dev/null || true
+            launchctl bootout user/"$agent_uid"/${{agent_label}} 2>/dev/null || true
+            launchctl bootout gui/"$agent_uid"/{legacy_agent_label} 2>/dev/null || true
+            launchctl bootout user/"$agent_uid"/{legacy_agent_label} 2>/dev/null || true
         else
             # LoginWindow jobs run in a login/<asid> domain even though
             # legacy root `launchctl load` is issued from the system context.
             # Remove every applicable registration before killing the process
             # so KeepAlive cannot immediately respawn it.
-            launchctl unload -w -S LoginWindow "{agent_plist}" 2>/dev/null || true
+            launchctl unload -w -S LoginWindow "${{agent_plist}}" 2>/dev/null || true
             stopping_loginwindow_asid=$(loginwindow_asid || true)
             if [ -n "$stopping_loginwindow_asid" ]; then
-                launchctl bootout login/"$stopping_loginwindow_asid"/{agent_label} 2>/dev/null || true
+                launchctl bootout login/"$stopping_loginwindow_asid"/${{agent_label}} 2>/dev/null || true
             fi
-            launchctl bootout user/0/{agent_label} 2>/dev/null || true
-            launchctl bootout system/{agent_label} 2>/dev/null || true
-            launchctl unload -w "{agent_plist}" 2>/dev/null || true
+            launchctl bootout user/0/${{agent_label}} 2>/dev/null || true
+            launchctl bootout system/${{agent_label}} 2>/dev/null || true
+            launchctl unload -w "${{agent_plist}}" 2>/dev/null || true
+            launchctl unload -w -S LoginWindow "{legacy_agent_plist}" 2>/dev/null || true
+            if [ -n "$stopping_loginwindow_asid" ]; then
+                launchctl bootout login/"$stopping_loginwindow_asid"/{legacy_agent_label} 2>/dev/null || true
+            fi
+            launchctl bootout user/0/{legacy_agent_label} 2>/dev/null || true
+            launchctl bootout system/{legacy_agent_label} 2>/dev/null || true
+            launchctl unload -w "{legacy_agent_plist}" 2>/dev/null || true
         fi
     done
 }}
@@ -1461,8 +1575,8 @@ find_agent_pid() {{
 }}
 launchd_agent_pid() {{
     agent_uid="$1"
-    agent_info=$(launchctl print gui/"$agent_uid"/{agent_label} 2>/dev/null || \
-        launchctl print user/"$agent_uid"/{agent_label} 2>/dev/null || true)
+    agent_info=$(launchctl print gui/"$agent_uid"/${{agent_label}} 2>/dev/null || \
+        launchctl print user/"$agent_uid"/${{agent_label}} 2>/dev/null || true)
     agent_job_pid=$(printf '%s\n' "$agent_info" | awk '/^[[:space:]]*pid = / {{print $3; exit}}')
     if [ -n "$agent_job_pid" ] && \
        printf '%s\n' "$agent_info" | grep -E '^[[:space:]]*state = running[[:space:]]*$' >/dev/null; then
@@ -1545,17 +1659,25 @@ stop_user_bundle_processes() {{
 agent_jobs_absent() {{
     for agent_uid in {uid_list}; do
         if [ "$agent_uid" != "0" ]; then
-            if launchctl print gui/"$agent_uid"/{agent_label} >/dev/null 2>&1 || \
-               launchctl print user/"$agent_uid"/{agent_label} >/dev/null 2>&1; then
+            if launchctl print gui/"$agent_uid"/${{agent_label}} >/dev/null 2>&1 || \
+               launchctl print user/"$agent_uid"/${{agent_label}} >/dev/null 2>&1 || \
+               launchctl print gui/"$agent_uid"/{legacy_agent_label} >/dev/null 2>&1 || \
+               launchctl print user/"$agent_uid"/{legacy_agent_label} >/dev/null 2>&1; then
                 return 1
             fi
         else
-            if launchctl print system/{agent_label} >/dev/null 2>&1 || \
-               launchctl print user/0/{agent_label} >/dev/null 2>&1; then
+            if launchctl print system/${{agent_label}} >/dev/null 2>&1 || \
+               launchctl print user/0/${{agent_label}} >/dev/null 2>&1 || \
+               launchctl print system/{legacy_agent_label} >/dev/null 2>&1 || \
+               launchctl print user/0/{legacy_agent_label} >/dev/null 2>&1; then
                 return 1
             fi
             if [ -n "$stopping_loginwindow_asid" ] && \
-               launchctl print login/"$stopping_loginwindow_asid"/{agent_label} >/dev/null 2>&1; then
+               launchctl print login/"$stopping_loginwindow_asid"/${{agent_label}} >/dev/null 2>&1; then
+                return 1
+            fi
+            if [ -n "$stopping_loginwindow_asid" ] && \
+               launchctl print login/"$stopping_loginwindow_asid"/{legacy_agent_label} >/dev/null 2>&1; then
                 return 1
             fi
         fi
@@ -1620,7 +1742,7 @@ agent_ready() {{
     return 1
 }}
 daemon_snapshot_stable() {{
-    stable_daemon_info=$(launchctl print system/{daemon_label} 2>/dev/null || true)
+    stable_daemon_info=$(launchctl print system/${{daemon_label}} 2>/dev/null || true)
     stable_daemon_pid=$(printf '%s\n' "$stable_daemon_info" | awk '/^[[:space:]]*pid = / {{print $3; exit}}')
     [ -n "$daemon_pid" ] && \
         [ "$stable_daemon_pid" = "$daemon_pid" ] && \
@@ -1631,7 +1753,7 @@ daemon_snapshot_stable() {{
 daemon_ready() {{
     daemon_pid=""
     for _ in $(/usr/bin/seq 1 30); do
-        daemon_info=$(launchctl print system/{daemon_label} 2>/dev/null || true)
+        daemon_info=$(launchctl print system/${{daemon_label}} 2>/dev/null || true)
         daemon_pid=$(printf '%s\n' "$daemon_info" | awk '/^[[:space:]]*pid = / {{print $3; exit}}')
         if [ -n "$daemon_pid" ] && \
            printf '%s\n' "$daemon_info" | grep -E '^[[:space:]]*state = running[[:space:]]*$' >/dev/null && \
@@ -1645,21 +1767,34 @@ daemon_ready() {{
     return 1
 }}
 capture_stopping_daemon_pid() {{
-    stopping_daemon_info=$(launchctl print system/{daemon_label} 2>/dev/null || true)
+    stopping_daemon_info=$(launchctl print system/${{daemon_label}} 2>/dev/null || true)
     stopping_daemon_pid=$(printf '%s\n' "$stopping_daemon_info" | awk '/^[[:space:]]*pid = / {{print $3; exit}}')
+    stopping_legacy_daemon_info=$(launchctl print system/{legacy_daemon_label} 2>/dev/null || true)
+    stopping_legacy_daemon_pid=$(printf '%s\n' "$stopping_legacy_daemon_info" | awk '/^[[:space:]]*pid = / {{print $3; exit}}')
 }}
 daemon_stopped() {{
     if [ -n "$stopping_daemon_pid" ] && kill -0 "$stopping_daemon_pid" 2>/dev/null; then
         return 1
     fi
-    ! launchctl print system/{daemon_label} >/dev/null 2>&1
+    if [ -n "$stopping_legacy_daemon_pid" ] && kill -0 "$stopping_legacy_daemon_pid" 2>/dev/null; then
+        return 1
+    fi
+    if launchctl print system/${{daemon_label}} >/dev/null 2>&1; then
+        return 1
+    fi
+    if launchctl print system/{legacy_daemon_label} >/dev/null 2>&1; then
+        return 1
+    fi
+    return 0
 }}
 stop_daemon() {{
     capture_stopping_daemon_pid
     # Command status is advisory. daemon_stopped verifies that both the
     # captured process generation and launchd registration are gone.
-    launchctl bootout system/{daemon_label} 2>/dev/null || \
-        launchctl unload -w "{daemon_plist}" 2>/dev/null || true
+    launchctl bootout system/${{daemon_label}} 2>/dev/null || \
+        launchctl unload -w "${{daemon_plist}}" 2>/dev/null || true
+    launchctl bootout system/{legacy_daemon_label} 2>/dev/null || \
+        launchctl unload -w "{legacy_daemon_plist}" 2>/dev/null || true
     for _ in $(/usr/bin/seq 1 30); do
         if daemon_stopped; then
             sleep 2
@@ -1715,16 +1850,20 @@ rollback_transaction() {{
     # guarantee relaunching GUI windows that were stopped by the transaction.
     [ "$rollback_done" -eq 0 ] || return 0
     rollback_done=1
+    daemon_label="$restore_daemon_label"
+    agent_label="$restore_agent_label"
+    daemon_plist="$restore_daemon_plist"
+    agent_plist="$restore_agent_plist"
     restore_failed=0
     stop_daemon || restore_failed=1
     capture_stopping_agent_pids
     stop_agents || restore_failed=1
     restore_old_bundle || restore_failed=1
-    cp "{daemon_plist_bak}" "{daemon_plist}" || restore_failed=1
-    cp "{agent_plist_bak}" "{agent_plist}" || restore_failed=1
+    cp "{daemon_plist_bak}" "${{daemon_plist}}" || restore_failed=1
+    cp "{agent_plist_bak}" "${{agent_plist}}" || restore_failed=1
     touch /var/root/.rustdeskupdate_failed || restore_failed=1
-    if ! launchctl load -w "{daemon_plist}" 2>/dev/null && \
-       ! launchctl bootstrap system "{daemon_plist}" 2>/dev/null; then
+    if ! launchctl load -w "${{daemon_plist}}" 2>/dev/null && \
+       ! launchctl bootstrap system "${{daemon_plist}}" 2>/dev/null; then
         restore_failed=1
     fi
     daemon_ready || restore_failed=1
@@ -1753,8 +1892,18 @@ for agent_uid in {uid_list}; do
     done
 done
 if ! capture_agent_snapshot; then
-    echo "[root-update] old LaunchAgent readiness check failed before shutdown" >> {tmp_dir}/rustdesk_root_update.log
-    exit 1
+    saved_agent_label="$agent_label"
+    saved_agent_plist="$agent_plist"
+    agent_label='{legacy_agent_label}'
+    agent_plist='{legacy_agent_plist}'
+    if ! capture_agent_snapshot; then
+        agent_label="$saved_agent_label"
+        agent_plist="$saved_agent_plist"
+        echo "[root-update] old LaunchAgent readiness check failed before shutdown" >> {tmp_dir}/rustdesk_root_update.log
+        exit 1
+    fi
+    agent_label="$saved_agent_label"
+    agent_plist="$saved_agent_plist"
 fi
 capture_stopping_agent_pids
 if ! stop_daemon; then
@@ -1831,10 +1980,28 @@ if ! write_new_plists; then
     exit 1
 fi
 echo "[root-update] Plist definitions written by new binary" >> {tmp_dir}/rustdesk_root_update.log
+daemon_label='{daemon_label}'
+agent_label='{agent_label}'
+daemon_plist='{daemon_plist}'
+agent_plist='{agent_plist}'
+launchctl bootout system/{legacy_daemon_label} 2>/dev/null || \
+    launchctl unload -w "{legacy_daemon_plist}" 2>/dev/null || true
+rm -f "{legacy_daemon_plist}"
+for legacy_uid in {uid_list}; do
+    if [ "$legacy_uid" != "0" ]; then
+        launchctl bootout gui/"$legacy_uid"/{legacy_agent_label} 2>/dev/null || \
+            launchctl bootout user/"$legacy_uid"/{legacy_agent_label} 2>/dev/null || true
+    else
+        launchctl unload -w -S LoginWindow "{legacy_agent_plist}" 2>/dev/null || true
+        launchctl bootout system/{legacy_agent_label} 2>/dev/null || true
+        launchctl unload -w "{legacy_agent_plist}" 2>/dev/null || true
+    fi
+done
+rm -f "{legacy_agent_plist}"
 # Check daemon registration and readiness BEFORE removing backup.  launchctl
 # load/bootstrap only registers the job; the service can still exit immediately.
-if ! launchctl load -w {daemon_plist} 2>/dev/null && \
-   ! launchctl bootstrap system {daemon_plist} 2>/dev/null; then
+if ! launchctl load -w ${{daemon_plist}} 2>/dev/null && \
+   ! launchctl bootstrap system ${{daemon_plist}} 2>/dev/null; then
     echo "[root-update] CRITICAL: daemon reload failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
 fi
@@ -1875,6 +2042,14 @@ rm -rf {tmp_dir}
         tmp_dir = tmp_dir,
         daemon_label = daemon_label,
         agent_label = agent_label,
+        restore_daemon_label = restore_daemon_label,
+        restore_agent_label = restore_agent_label,
+        restore_daemon_plist = restore_daemon_plist,
+        restore_agent_plist = restore_agent_plist,
+        legacy_daemon_label = legacy_daemon_label,
+        legacy_agent_label = legacy_agent_label,
+        legacy_daemon_plist = legacy_daemon_plist,
+        legacy_agent_plist = legacy_agent_plist,
         daemon_plist_bak = daemon_plist_bak,
         agent_plist_bak = agent_plist_bak,
     );
