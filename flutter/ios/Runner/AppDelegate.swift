@@ -19,7 +19,8 @@ private let bootLog = Logger(subsystem: "com.digmidia.brmview", category: "boot"
     } catch {
       NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
     }
-    dummyMethodToEnforceBundling();
+    let bundled = dummyMethodToEnforceBundling()
+    bootLog.info("native symbols kept \(bundled, privacy: .public)")
     // The storyboard FlutterViewController creates its engine before this
     // method, and Flutter 3.44 runs Dart from that engine's viewDidLoad.
     // Plugins have to be on that engine already, via the callback below.
@@ -35,13 +36,20 @@ private let bootLog = Logger(subsystem: "com.digmidia.brmview", category: "boot"
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // Dart starts after this callback and immediately dlsyms the Rust core.
+    // The result has to be used or release stripping drops the symbols.
+    let bundled = dummyMethodToEnforceBundling()
+    bootLog.info("native symbols kept before dart \(bundled, privacy: .public)")
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     pluginsRegistered = true
     bootLog.info("plugins registered on the implicit engine")
   }
 
-  public func dummyMethodToEnforceBundling() {
-      dummy_method_to_enforce_bundling();
-    session_get_rgba(nil, 0);
+  @discardableResult
+  public func dummyMethodToEnforceBundling() -> Int64 {
+    let marker = dummy_method_to_enforce_bundling()
+    let frame = session_get_rgba(nil, 0)
+    withExtendedLifetime(frame) {}
+    return marker
   }
 }
