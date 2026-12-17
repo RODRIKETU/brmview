@@ -1,6 +1,6 @@
 # Release mobile do BRM View
 
-O workflow [Mobile release](../.github/workflows/mobile-release.yml) gera o Android App Bundle assinado (`arm64-v8a` e `armeabi-v7a`, pacote `com.digmidia.brmview`) e o IPA de iOS. O AAB vai para a faixa interna do Google Play e para o GitHub Release chamado `mobile`. O IPA segue a mesma assinatura e o mesmo envio ao TestFlight do job de iOS que já existe no build de desktop.
+O workflow [Mobile release](../.github/workflows/mobile-release.yml) gera o Android App Bundle assinado (`arm64-v8a`, `armeabi-v7a` e `x86_64`, pacote `com.digmidia.brmview`) e o IPA de iOS. O AAB vai para a faixa interna do Google Play e para o GitHub Release chamado `mobile`. O IPA segue a mesma assinatura e o mesmo envio ao TestFlight do job de iOS que já existe no build de desktop.
 
 O `versionCode` do Android e o build number do iOS saem de `flutter/pubspec.yaml`. O workflow não passa `--build-name` nem `--build-number`.
 
