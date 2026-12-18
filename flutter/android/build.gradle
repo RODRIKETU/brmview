@@ -45,6 +45,19 @@ subprojects {
     if (kotlinJvmTarget != null) {
         configureKotlinJvmTarget(project, kotlinJvmTarget)
     }
+    // file_picker 10 reads flutter.compileSdkVersion inside android {}.
+    // Groovy looks that name up on the Android extension. Flutter 3.24 does
+    // not set it, so the bundle fails before resources are linked.
+    project.plugins.withId('com.android.library') {
+        def androidExt = project.extensions.findByName('android')
+        if (androidExt != null && !androidExt.ext.has('flutter')) {
+            androidExt.ext.flutter = [
+                compileSdkVersion: 36,
+                minSdkVersion    : 24,
+                targetSdkVersion : 36,
+            ]
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(':app')
