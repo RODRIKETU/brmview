@@ -35,7 +35,12 @@ if ! grep -q 'Signing\.xcconfig' Flutter/Release.xcconfig; then
   exit 1
 fi
 
-cat > Flutter/Signing.xcconfig <<EOF
+# Release.xcconfig is also the Profile base config. Drop the file on exit so a
+# failed archive does not leave distribution signing on the next device build.
+signing_xcconfig="${PWD}/Flutter/Signing.xcconfig"
+trap 'rm -f "$signing_xcconfig"' EXIT
+
+cat > "$signing_xcconfig" <<EOF
 CODE_SIGN_STYLE=Manual
 DEVELOPMENT_TEAM=${team_id}
 CODE_SIGN_IDENTITY=Apple Distribution
